@@ -11,7 +11,6 @@ const KeyDatesSection = () => {
             id="keydates-title"
             align="left"
             eyebrow="Key dates"
-            title="The Texas property tax calendar"
             intro="Missing a deadline can cost you a year of savings. These are the dates that matter, and we track them for every client."
           />
         </div>

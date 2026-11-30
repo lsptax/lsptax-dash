@@ -103,16 +103,8 @@ export const SERVICES = [
 
 export const KEY_DATES = [
   {
-    date: "January 1",
-    desc: "Property is valued in its condition as of January 1 of the tax year. Most exemptions are also set as of this date.",
-  },
-  {
     date: "January 5–31",
     desc: "Appraisal districts send rendition forms to business owners for their business personal property.",
-  },
-  {
-    date: "January 31",
-    desc: "Last day to pay property taxes without penalty and interest.",
   },
   {
     date: "April 15",

@@ -17,7 +17,7 @@ const WhySection = () => {
           id="why-title"
           eyebrow="Why Lone Star Property Tax"
           title="A protest team that works for you, not the appraisal district"
-          intro="Most property owners never protest because the process is confusing and time-consuming. We take it off your plate."
+          intro="Most property owners never protest because the process is confusing and time-consuming. We make it easy."
         />
         <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {WHY_POINTS.map((point) => {

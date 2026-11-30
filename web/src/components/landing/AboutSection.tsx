@@ -15,8 +15,8 @@ const AboutSection = () => {
           />
           <div className="mt-6 space-y-4 text-base leading-relaxed text-site-slate">
             <p>
-              Lone Star Property Tax helps property owners get a fair assessment. We review your
-              appraisal, find where the value is too high and make the case to the appraisal
+              Lone Star Property Tax helps property owners like yourself get fair assessments. We
+              review your appraisal, find where the value is too high and make the case to the appraisal
               district on your behalf.
             </p>
             <p>
@@ -38,11 +38,14 @@ const AboutSection = () => {
         <div className="rounded-3xl bg-site-navy p-8 text-white sm:p-10">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-site-gold">Our promise</p>
           <p className="mt-5 font-serif text-2xl font-semibold leading-snug sm:text-3xl">
-            If we can't lower your property's value, you owe us nothing.
+            No Savings. No Fee. It's That Simple.
           </p>
           <p className="mt-4 text-sm leading-relaxed text-white/75">
-            Fees are clear and agreed in writing before we start, so you always know what to
-            expect.
+            We work to lower your property's appraised value. If we don't achieve a reduction,
+            you don't pay a contingency fee.
+          </p>
+          <p className="mt-3 text-sm leading-relaxed text-white/75">
+            Our fees are clear before we begin, so you always know what to expect.
           </p>
           <div className="mt-8 flex items-start gap-3 rounded-2xl bg-white/5 p-5">
             <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-site-gold" aria-hidden />

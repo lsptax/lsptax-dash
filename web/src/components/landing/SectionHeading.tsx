@@ -9,7 +9,7 @@ export function SectionHeading({
   id,
 }: {
   eyebrow: string;
-  title: string;
+  title?: string;
   intro?: string;
   align?: "center" | "left";
   tone?: "light" | "dark";
@@ -18,6 +18,7 @@ export function SectionHeading({
   return (
     <div className={cn("max-w-2xl", align === "center" && "mx-auto text-center")}>
       <p
+        id={title ? undefined : id}
         className={cn(
           "text-xs font-bold uppercase tracking-[0.2em]",
           tone === "dark" ? "text-site-gold" : "text-site-gold-ink"
@@ -25,15 +26,17 @@ export function SectionHeading({
       >
         {eyebrow}
       </p>
-      <h2
-        id={id}
-        className={cn(
-          "mt-3 font-serif text-3xl font-semibold leading-tight sm:text-4xl",
-          tone === "dark" ? "text-white" : "text-site-navy"
-        )}
-      >
-        {title}
-      </h2>
+      {title ? (
+        <h2
+          id={id}
+          className={cn(
+            "mt-3 font-serif text-3xl font-semibold leading-tight sm:text-4xl",
+            tone === "dark" ? "text-white" : "text-site-navy"
+          )}
+        >
+          {title}
+        </h2>
+      ) : null}
       {intro ? (
         <p
           className={cn(
