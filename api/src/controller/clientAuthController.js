@@ -33,15 +33,18 @@ async function sendLoginEmail(params) {
 }
 
 const DEV_SKIP_REASONS = {
-  no_single_active_client:
-    "no code: the email must match exactly one active CLIENT (not a prospect, not archived, not shared)",
-  rate_limited: "no code: 5 codes already sent to this client in the last hour",
+  no_active_client: () => "no code: no active CLIENT has this email (prospects and archived clients don't count)",
+  shared_email: (result) =>
+    `no code: this email is shared by active clients ${result.clientIds.join(", ")}` +
+    " and must belong to exactly one (archive the extra or change its email)",
+  rate_limited: () => "no code: 5 codes already sent to this client in the last hour",
 };
 
 /** Local testing only: print the code and link, or why none was made. Never runs in production. */
 function logDevLoginResult(email, result) {
   if (!result.sent) {
-    console.log(`[client-portal] ${email}: ${DEV_SKIP_REASONS[result.reason] ?? result.reason}`);
+    const reason = DEV_SKIP_REASONS[result.reason]?.(result) ?? result.reason;
+    console.log(`[client-portal] ${email}: ${reason}`);
     return;
   }
   console.log(

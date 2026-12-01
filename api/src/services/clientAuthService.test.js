@@ -66,6 +66,12 @@ describe("requestClientLogin", () => {
     });
   }
 
+  it("says which clients share an email", async () => {
+    const result = await request(fixtureDb(), "shared@example.com");
+    assert.equal(result.reason, "shared_email");
+    assert.deepEqual(result.clientIds, [5, 6]);
+  });
+
   it(`stops after ${LOGIN_CODES_PER_HOUR} codes in an hour`, async () => {
     const db = fixtureDb();
     for (let i = 0; i < LOGIN_CODES_PER_HOUR; i += 1) {

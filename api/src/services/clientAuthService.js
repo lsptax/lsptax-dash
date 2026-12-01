@@ -30,15 +30,11 @@ export function normalizeLoginEmail(email) {
   return typeof email === "string" ? email.trim() : "";
 }
 
-/**
- * The one active CLIENT row for this email, or null.
- * Zero matches and more than one match both return null: Client.email is not unique,
- * and a shared address must never sign someone into another person's account.
- */
-export async function findLoginClient(db, email) {
+/** Active CLIENT rows for this email (at most 2 — enough to tell "one" from "shared"). */
+async function findActiveClientsByEmail(db, email) {
   const normalized = normalizeLoginEmail(email);
-  if (!normalized) return null;
-  const matches = await db.client.findMany({
+  if (!normalized) return [];
+  return db.client.findMany({
     where: {
       type: "CLIENT",
       isArchived: false,
@@ -47,6 +43,15 @@ export async function findLoginClient(db, email) {
     select: { id: true, clientName: true, email: true },
     take: 2,
   });
+}
+
+/**
+ * The one active CLIENT row for this email, or null.
+ * Zero matches and more than one match both return null: Client.email is not unique,
+ * and a shared address must never sign someone into another person's account.
+ */
+export async function findLoginClient(db, email) {
+  const matches = await findActiveClientsByEmail(db, email);
   return matches.length === 1 ? matches[0] : null;
 }
 
@@ -60,8 +65,12 @@ function isActiveClient(client) {
  * whether an email is on file.
  */
 export async function requestClientLogin({ db, email, portalUrl, sendEmail, now = new Date() }) {
-  const client = await findLoginClient(db, email);
-  if (!client) return { sent: false, reason: "no_single_active_client" };
+  const matches = await findActiveClientsByEmail(db, email);
+  if (matches.length === 0) return { sent: false, reason: "no_active_client" };
+  if (matches.length > 1) {
+    return { sent: false, reason: "shared_email", clientIds: matches.map((c) => c.id) };
+  }
+  const client = matches[0];
 
   const recentCodes = await db.portalLoginCode.count({
     where: { clientId: client.id, createdAt: { gte: new Date(now.getTime() - HOUR_MS) } },
