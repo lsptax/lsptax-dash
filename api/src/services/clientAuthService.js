@@ -7,6 +7,8 @@ export const LOGIN_CODES_PER_HOUR = 5;
 export const LOGIN_CODE_MAX_ATTEMPTS = 5;
 
 const HOUR_MS = 60 * 60 * 1000;
+/** First key of the Postgres advisory lock taken per client while issuing a code. */
+const LOGIN_CODE_LOCK_NAMESPACE = 7301;
 
 export function hashLoginSecret(value) {
   return crypto.createHash("sha256").update(String(value)).digest("hex");
@@ -79,22 +81,29 @@ export async function requestClientLogin({ db, email, portalUrl, sendEmail, now 
   }
   const client = matches[0];
 
-  const recentCodes = await db.portalLoginCode.count({
-    where: { clientId: client.id, createdAt: { gte: new Date(now.getTime() - HOUR_MS) } },
-  });
-  if (recentCodes >= LOGIN_CODES_PER_HOUR) return { sent: false, reason: "rate_limited" };
-
   const code = generateLoginCode();
   const linkToken = generateLinkToken();
-  await db.portalLoginCode.create({
-    data: {
-      clientId: client.id,
-      codeHash: hashLoginSecret(code),
-      linkTokenHash: hashLoginSecret(linkToken),
-      expiresAt: new Date(now.getTime() + LOGIN_CODE_TTL_MINUTES * 60 * 1000),
-      createdAt: now,
-    },
+
+  // Count and insert under a per-client lock, so parallel requests cannot all see
+  // fewer than LOGIN_CODES_PER_HOUR and each send an email.
+  const issued = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOGIN_CODE_LOCK_NAMESPACE}::int, ${client.id}::int)`;
+    const recentCodes = await tx.portalLoginCode.count({
+      where: { clientId: client.id, createdAt: { gte: new Date(now.getTime() - HOUR_MS) } },
+    });
+    if (recentCodes >= LOGIN_CODES_PER_HOUR) return false;
+    await tx.portalLoginCode.create({
+      data: {
+        clientId: client.id,
+        codeHash: hashLoginSecret(code),
+        linkTokenHash: hashLoginSecret(linkToken),
+        expiresAt: new Date(now.getTime() + LOGIN_CODE_TTL_MINUTES * 60 * 1000),
+        createdAt: now,
+      },
+    });
+    return true;
   });
+  if (!issued) return { sent: false, reason: "rate_limited" };
 
   const link = `${portalUrl.replace(/\/+$/, "")}/client/login?token=${encodeURIComponent(linkToken)}`;
   const { subject, htmlContent } = buildClientLoginEmail({

@@ -34,12 +34,20 @@ export function createClientPortalTestDb({ clients = [], properties = [] } = {})
   const codes = [];
   const sentEmails = [];
   let nextCodeId = 1;
+  // Transactions run one at a time, standing in for the advisory lock the service takes.
+  let transactionQueue = Promise.resolve();
 
-  return {
+  const db = {
     codes,
     sentEmails,
     sendEmail: async (params) => {
       sentEmails.push(params);
+    },
+    $executeRaw: async () => 0,
+    $transaction: (fn) => {
+      const run = transactionQueue.then(() => fn(db));
+      transactionQueue = run.catch(() => {});
+      return run;
     },
     client: {
       findMany: async ({ where, select, take }) =>
@@ -90,4 +98,5 @@ export function createClientPortalTestDb({ clients = [], properties = [] } = {})
       },
     },
   };
+  return db;
 }

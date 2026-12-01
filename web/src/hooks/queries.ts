@@ -38,6 +38,8 @@ export function useClientsQuery({
       archived
         ? getArchiveClients(limit, offset, search || undefined, accountType || undefined)
         : getClients(limit, offset, search || undefined, accountType || undefined),
+    // Keep the current rows while a new search loads, so the toolbar (and the search box) stay mounted.
+    placeholderData: keepPreviousData,
     ...queryClientDefaults,
   });
 }

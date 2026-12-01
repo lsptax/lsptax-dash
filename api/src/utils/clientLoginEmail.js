@@ -1,17 +1,9 @@
+import { escapeHtml } from "./emailTemplateCatalog.js";
+
 /**
  * Client portal sign-in email. Built in code on purpose: it is not an editable template,
  * so a staff edit can never drop the link or the code.
  */
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function buildClientLoginEmail({ clientName, code, link, expiresInMinutes }) {
   const name = escapeHtml(clientName || "there");
   const safeLink = escapeHtml(link);

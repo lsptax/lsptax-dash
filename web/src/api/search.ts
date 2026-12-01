@@ -9,6 +9,8 @@ export type PortalSearchItem = {
   subtitle: string;
   kind: string;
   ownerType: "CLIENT" | "PROSPECT";
+  /** The record, or for a property its client, is archived. */
+  archived?: boolean;
 };
 
 export type PortalSearchSection = {
@@ -20,7 +22,10 @@ export type PortalSearchSection = {
 
 export type PortalSearchResponse = {
   query: string;
+  /** Active records. */
   sections: PortalSearchSection[];
+  /** Archived records (or properties of archived clients), shown only under the Archived filter. */
+  archivedSections?: PortalSearchSection[];
 };
 
 export async function searchPortal(

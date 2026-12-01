@@ -28,6 +28,7 @@ function mapPerson(row, kind) {
     subtitle: `${identity} · ${propertyCountLabel(row.propertyCount)}`,
     kind,
     ownerType: kind === "Prospect" ? "PROSPECT" : "CLIENT",
+    archived: Boolean(row.isArchived),
   };
 }
 
@@ -47,6 +48,7 @@ function mapProperty(row) {
     subtitle: [identity, clientName].filter(Boolean).join(" · "),
     kind: ownerType === "PROSPECT" ? "Prospect property" : "Property",
     ownerType,
+    archived: Boolean(row.isArchived),
   };
 }
 
@@ -92,33 +94,35 @@ function personOrder(parsed, alias) {
   `;
 }
 
-function peopleWhere(parsed, type) {
+function peopleWhere(parsed, type, archived) {
   return Prisma.sql`
-    c."isArchived" = false
+    c."isArchived" = ${archived}
     AND c.type = ${type}::"ClientType"
     AND (${personMatch(parsed, "c")})
   `;
 }
 
-async function searchPeople(parsed, type) {
+async function searchPeople(parsed, type, archived) {
   const [countRows, items] = await Promise.all([
     prisma.$queryRaw`
       SELECT COUNT(*)::int AS total
       FROM "Client" c
-      WHERE ${peopleWhere(parsed, type)}
+      WHERE ${peopleWhere(parsed, type, archived)}
     `,
     prisma.$queryRaw`
       SELECT
         c.id,
         c."clientName",
         c."clientNumber",
+        c."isArchived",
         (
+          -- The client's own properties: active ones, plus those archived along with the client.
           SELECT COUNT(*)::int
           FROM "Property" p
-          WHERE p."clientId" = c.id AND p."isArchived" = false
+          WHERE p."clientId" = c.id AND (p."isArchived" = false OR p."archivedWithClient" = true)
         ) AS "propertyCount"
       FROM "Client" c
-      WHERE ${peopleWhere(parsed, type)}
+      WHERE ${peopleWhere(parsed, type, archived)}
       ORDER BY ${personOrder(parsed, "c")}
       LIMIT ${LIMIT}
     `,
@@ -167,21 +171,24 @@ function propertyOrder(parsed) {
   `;
 }
 
-function propertiesWhere(parsed) {
+/** A property counts as archived when it is archived itself or its client is. */
+function propertiesWhere(parsed, archived) {
+  const state = archived
+    ? Prisma.sql`(p."isArchived" = true OR c."isArchived" = true)`
+    : Prisma.sql`p."isArchived" = false AND c."isArchived" = false`;
   return Prisma.sql`
-    p."isArchived" = false
-    AND c."isArchived" = false
+    ${state}
     AND (${propertyMatch(parsed)})
   `;
 }
 
-async function searchProperties(parsed) {
+async function searchProperties(parsed, archived) {
   const [countRows, items] = await Promise.all([
     prisma.$queryRaw`
       SELECT COUNT(*)::int AS total
       FROM "Property" p
       JOIN "Client" c ON c.id = p."clientId"
-      WHERE ${propertiesWhere(parsed)}
+      WHERE ${propertiesWhere(parsed, archived)}
     `,
     prisma.$queryRaw`
       SELECT
@@ -191,10 +198,11 @@ async function searchProperties(parsed) {
         p."propertyAddress",
         p."mailingAddress",
         c."clientName",
-        c.type::text AS "ownerType"
+        c.type::text AS "ownerType",
+        (p."isArchived" OR c."isArchived") AS "isArchived"
       FROM "Property" p
       JOIN "Client" c ON c.id = p."clientId"
-      WHERE ${propertiesWhere(parsed)}
+      WHERE ${propertiesWhere(parsed, archived)}
       ORDER BY ${propertyOrder(parsed)}
       LIMIT ${LIMIT}
     `,
@@ -202,22 +210,8 @@ async function searchProperties(parsed) {
   return { total: readTotal(countRows), items };
 }
 
-/**
- * Search clients, properties, and prospects in one round of indexed queries.
- * A number matches row ids and stored numbers. Text matches names and addresses.
- * @param {unknown} rawQuery
- */
-export async function searchPortal(rawQuery) {
-  const parsed = parseGlobalSearch(rawQuery);
-  if (!parsed) return { query: "", sections: [] };
-
-  const [clients, properties, prospects] = await Promise.all([
-    searchPeople(parsed, "CLIENT"),
-    searchProperties(parsed),
-    searchPeople(parsed, "PROSPECT"),
-  ]);
-
-  const sections = [
+function buildSections({ clients, properties, prospects }) {
+  return [
     {
       id: "clients",
       label: "Clients",
@@ -237,6 +231,32 @@ export async function searchPortal(rawQuery) {
       items: prospects.items.map((row) => mapPerson(row, "Prospect")),
     },
   ].filter((section) => section.total > 0);
+}
 
-  return { query: parsed.q, sections };
+async function searchState(parsed, archived) {
+  const [clients, properties, prospects] = await Promise.all([
+    searchPeople(parsed, "CLIENT", archived),
+    searchProperties(parsed, archived),
+    searchPeople(parsed, "PROSPECT", archived),
+  ]);
+  return buildSections({ clients, properties, prospects });
+}
+
+/**
+ * Search clients, properties, and prospects in one round of indexed queries.
+ * A number matches row ids and stored numbers. Text matches names and addresses.
+ * `sections` holds active records; `archivedSections` holds archived ones (shown only on request),
+ * where a property of an archived client counts as archived.
+ * @param {unknown} rawQuery
+ */
+export async function searchPortal(rawQuery) {
+  const parsed = parseGlobalSearch(rawQuery);
+  if (!parsed) return { query: "", sections: [], archivedSections: [] };
+
+  const [sections, archivedSections] = await Promise.all([
+    searchState(parsed, false),
+    searchState(parsed, true),
+  ]);
+
+  return { query: parsed.q, sections, archivedSections };
 }

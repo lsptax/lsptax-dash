@@ -12,7 +12,8 @@ import {
 import { routes } from "@/routes/ROUTES";
 import { cn } from "@/lib/utils";
 
-type SectionFilter = "all" | PortalSearchSectionId;
+/** "archived" shows archived records of every kind; the others show active records only. */
+type SectionFilter = "all" | "archived" | PortalSearchSectionId;
 
 const SECTION_LIST_HREF: Record<PortalSearchSectionId, (query: string) => string | null> = {
   clients: (query) => routes.clients.list({ search: query }),
@@ -55,13 +56,19 @@ export function HeaderSearch({ className }: { className?: string }) {
 
   const trimmed = query.trim();
   const ready = shouldSearch(query);
-  const sections = result?.query === trimmed ? result.sections : [];
+  const current = result?.query === trimmed ? result : null;
+  const sections = useMemo(() => current?.sections ?? [], [current]);
+  const archivedSections = useMemo(() => current?.archivedSections ?? [], [current]);
+  const archivedTotal = archivedSections.reduce((sum, section) => sum + section.total, 0);
+  const showingArchived = sectionFilter === "archived";
   const visibleSections = useMemo(
     () =>
-      sectionFilter === "all"
-        ? sections
-        : sections.filter((section) => section.id === sectionFilter),
-    [sectionFilter, sections]
+      showingArchived
+        ? archivedSections
+        : sectionFilter === "all"
+          ? sections
+          : sections.filter((section) => section.id === sectionFilter),
+    [showingArchived, sectionFilter, sections, archivedSections]
   );
   const flatItems = useMemo(
     () =>
@@ -222,7 +229,7 @@ export function HeaderSearch({ className }: { className?: string }) {
 
       {showPanel ? (
         <div className="absolute right-0 top-[calc(100%+0.375rem)] z-50 w-[min(36rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-xl">
-          {sections.length > 0 ? (
+          {sections.length > 0 || archivedTotal > 0 ? (
             <div className="flex items-center gap-2 border-b border-border px-3 py-2">
               <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 Show
@@ -241,7 +248,9 @@ export function HeaderSearch({ className }: { className?: string }) {
                 {sections.map((section) => (
                   <FilterChip
                     key={section.id}
-                    active={sectionFilter === section.id || sections.length === 1}
+                    active={
+                      sectionFilter === section.id || (sections.length === 1 && !showingArchived)
+                    }
                     label={`${section.label} (${section.total})`}
                     onClick={() => {
                       setSectionFilter(section.id);
@@ -249,6 +258,16 @@ export function HeaderSearch({ className }: { className?: string }) {
                     }}
                   />
                 ))}
+                {archivedTotal > 0 ? (
+                  <FilterChip
+                    active={showingArchived}
+                    label={`Archived (${archivedTotal})`}
+                    onClick={() => {
+                      setSectionFilter("archived");
+                      setActiveIndex(0);
+                    }}
+                  />
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -264,13 +283,19 @@ export function HeaderSearch({ className }: { className?: string }) {
               </p>
             ) : loading && sections.length === 0 ? (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">Searching…</p>
-            ) : sections.length === 0 ? (
+            ) : sections.length === 0 && archivedTotal === 0 ? (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">
                 No matches for “{trimmed}”
               </p>
+            ) : visibleSections.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                No active matches for “{trimmed}”. {archivedTotal} archived{" "}
+                {archivedTotal === 1 ? "record matches" : "records match"} — choose Archived above.
+              </p>
             ) : (
               visibleSections.map((section) => {
-                const listHref = SECTION_LIST_HREF[section.id](trimmed);
+                // The list pages open on active records, so "View all" is offered for active results only.
+                const listHref = showingArchived ? null : SECTION_LIST_HREF[section.id](trimmed);
                 return (
                   <div key={section.id} className="py-1">
                     <p className="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -310,6 +335,11 @@ export function HeaderSearch({ className }: { className?: string }) {
                               {item.subtitle}
                             </span>
                           </span>
+                          {item.archived ? (
+                            <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              Archived
+                            </span>
+                          ) : null}
                           <span className="shrink-0 text-xs text-muted-foreground">{item.kind}</span>
                           {active ? (
                             <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />

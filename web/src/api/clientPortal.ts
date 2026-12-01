@@ -69,12 +69,15 @@ async function clientFetch(path: string, init?: RequestInit): Promise<Response> 
   return response;
 }
 
+const TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a few minutes and try again.";
+
 export async function requestClientLoginCode(email: string): Promise<string> {
   const response = await fetch(`${getApiBaseUrl()}/client-auth/request`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
   });
+  if (response.status === 429) throw new Error(TOO_MANY_ATTEMPTS);
   if (!response.ok) throw new Error("We couldn’t send a sign-in code. Please try again.");
   const json = await response.json();
   return json.message as string;
@@ -92,7 +95,9 @@ export async function verifyClientLogin(
     throw new Error(
       response.status === 401
         ? "That code or link is invalid or has expired."
-        : "Something went wrong. Please try again."
+        : response.status === 429
+          ? TOO_MANY_ATTEMPTS
+          : "Something went wrong. Please try again."
     );
   }
   const json = await response.json();

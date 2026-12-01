@@ -98,6 +98,14 @@ describe("requestClientLogin", () => {
     assert.equal(db.codes.length, LOGIN_CODES_PER_HOUR);
     assert.equal((await request(db, "a@example.com", minutesAfter(61))).sent, true);
   });
+
+  it(`sends at most ${LOGIN_CODES_PER_HOUR} codes when requests arrive at the same time`, async () => {
+    const db = fixtureDb();
+    const results = await Promise.all(Array.from({ length: 20 }, () => request(db, "a@example.com")));
+    assert.equal(results.filter((r) => r.sent).length, LOGIN_CODES_PER_HOUR);
+    assert.equal(db.codes.length, LOGIN_CODES_PER_HOUR);
+    assert.equal(db.sentEmails.length, LOGIN_CODES_PER_HOUR);
+  });
 });
 
 describe("verifyClientLogin", () => {
