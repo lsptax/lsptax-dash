@@ -370,12 +370,19 @@ export async function deleteProperty(propertyId) {
 
 const CONTACT_ARCHIVE_TABLES = new Set(["client", "prospect"]);
 
-export async function toggleArchive(model, id, tableName) {
+/**
+ * Archive or restore a record. With `targetArchived` (true/false) the record is set to that state,
+ * and a record already in it is returned unchanged; without it the state flips (older callers).
+ */
+export async function toggleArchive(model, id, tableName, targetArchived) {
   const recordId = parseInt(id, 10);
   if (!Number.isFinite(recordId)) return null;
   const record = await model.findUnique({ where: { id: recordId } });
   if (!record) return null;
-  const nextArchived = !record.isArchived;
+  const nextArchived = typeof targetArchived === "boolean" ? targetArchived : !record.isArchived;
+  if (nextArchived === record.isArchived) {
+    return { ...record, archivedPropertyCount: 0, unchanged: true };
+  }
 
   if (!CONTACT_ARCHIVE_TABLES.has(tableName)) {
     const data =

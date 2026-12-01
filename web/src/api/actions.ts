@@ -542,7 +542,8 @@ export const deleteHearing = async (
   return result;
 };
 
-export const archiveItem = async (tableName: string, id: number) => {
+/** Archive or restore. Pass `isArchived` to set that state; leave it out to flip the current one. */
+export const archiveItem = async (tableName: string, id: number, isArchived?: boolean) => {
   try {
     const response = await fetch(`${baseUrl()}/action/archive-entity`, {
       method: "POST",
@@ -550,7 +551,7 @@ export const archiveItem = async (tableName: string, id: number) => {
         "Content-Type": "application/json",
         ...getAuthHeaders(),
       },
-      body: JSON.stringify({ tableName, id }),
+      body: JSON.stringify(isArchived === undefined ? { tableName, id } : { tableName, id, isArchived }),
     });
     if (!response.ok) {
       const error = await response.json();
