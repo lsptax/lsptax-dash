@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ColumnDef, ColumnFiltersState } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { downloadClientsXlsx } from "@/store/data";
@@ -21,6 +21,7 @@ import {
   type AccountTypeFilter,
 } from "@/utils/listParams/clients";
 import { useListSearchParams } from "@/hooks/useListSearchParams";
+import { ListSearchField, useDebouncedListSearch } from "../../ListSearchField";
 
 interface ClientTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -36,14 +37,25 @@ const ClientTable = <TData, TValue>({
   const { search, accountType, offset, limit, archived } = params;
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [downloadingCsv, setDownloadingCsv] = useState(false);
+  const [loadedSearch, setLoadedSearch] = useState(search);
 
-  const { data, isLoading, isError, refetch } = useClientsQuery({
+  const { data, isLoading, isError, isPlaceholderData, refetch } = useClientsQuery({
     limit,
     offset,
     search,
     archived,
     accountType: accountType === "all" ? undefined : accountType,
   });
+
+  useEffect(() => {
+    if (data && !isPlaceholderData) setLoadedSearch(search);
+  }, [data, isPlaceholderData, search]);
+
+  const clientSearch = useDebouncedListSearch(
+    search,
+    (next) => updateParams({ search: next, offset: 0 }),
+    !isError && loadedSearch !== search
+  );
 
   const clients = (data?.data ?? []) as TData[];
   const total = data?.total ?? 0;
@@ -108,6 +120,14 @@ const ClientTable = <TData, TValue>({
           <p className="text-2xl font-semibold tabular-nums">{total}</p>
           <p className="text-sm text-muted-foreground">{archived ? "Archived clients" : "Active clients"}</p>
         </div>
+        <ListSearchField
+          label="Client"
+          placeholder="Name, #, email or phone"
+          value={clientSearch.draft}
+          onValueChange={clientSearch.setDraft}
+          onCommit={clientSearch.commitNow}
+          searching={clientSearch.searching}
+        />
         <div className="flex flex-col w-full gap-2 md:max-w-[220px]">
           <Select
             value={accountType}
