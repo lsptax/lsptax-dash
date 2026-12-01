@@ -67,6 +67,17 @@ const ClientPage = () => {
     void fetchClientData();
   }, [fetchClientData]);
 
+  // Reload after an archive or restore without blanking the page.
+  const refreshClientData = useCallback(async () => {
+    if (!clientId) return;
+    try {
+      const response = await getSingleClient({ clientId });
+      if (response?.client) setClientData(response as Client);
+    } catch (err) {
+      console.error("Error refreshing client data:", err);
+    }
+  }, [clientId]);
+
   if (loading) {
     return (
       <div className="text-center text-muted-foreground mt-10">
@@ -136,10 +147,10 @@ const ClientPage = () => {
           </NavLink>
           <ClientArchiveButton
             clientId={client.id}
-            clientNum={clientNumber ?? ""}
+            clientNum={clientNumber}
             clientName={client.clientName ?? ""}
             isArchived={isArchived}
-            onChanged={fetchClientData}
+            onChanged={refreshClientData}
           />
         </div>
       </div>

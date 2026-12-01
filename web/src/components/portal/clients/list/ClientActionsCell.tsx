@@ -1,6 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Trash2, Archive } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,11 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { deleteClient } from "@/api/api";
 import { useToast } from "@/hooks/use-toast";
-import {
-  ArchiveClientDescription,
-  MoveClientToActiveDescription,
-  useClientArchiveToggle,
-} from "../ClientArchiveButton";
+import { ClientArchiveButton, useRefreshClientCounts } from "../ClientArchiveButton";
 
 export type ClientRow = {
   isArchived: boolean;
@@ -42,19 +37,7 @@ export function ClientActionsCell({
   isArchived: boolean;
 }) {
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-
-  const { archive: handleArchive, moveToActive: handleMoveToActive } =
-    useClientArchiveToggle(clientId);
-
-  const refreshCounts = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["clients"] }),
-      queryClient.invalidateQueries({ queryKey: ["properties"] }),
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-      queryClient.invalidateQueries({ queryKey: ["hearings"] }),
-      queryClient.invalidateQueries({ queryKey: ["owner-dashboard"] }),
-    ]);
+  const refreshCounts = useRefreshClientCounts();
 
   const handleDelete = async () => {
     try {
@@ -75,57 +58,14 @@ export function ClientActionsCell({
 
   return (
     <div className="flex gap-2">
-      {!isArchived ? (
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" size="sm" aria-label="Archive client">
-              <Archive size={8} />
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Archive Client</AlertDialogTitle>
-              <AlertDialogDescription>
-                <ArchiveClientDescription clientName={clientName} clientNum={clientNum} />
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleArchive}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                Archive
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : (
-        <>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm">
-                Move to Active
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Move Client to Active</AlertDialogTitle>
-                <AlertDialogDescription>
-                  <MoveClientToActiveDescription clientName={clientName} clientNum={clientNum} />
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={handleMoveToActive}
-                  className="bg-green-600 hover:bg-green-700"
-                >
-                  Move to Active
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+      <ClientArchiveButton
+        compact
+        clientId={clientId}
+        clientNum={clientNum}
+        clientName={clientName}
+        isArchived={isArchived}
+      />
+      {isArchived && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="destructive" size="sm" aria-label="Delete client">
@@ -151,7 +91,6 @@ export function ClientActionsCell({
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </>
       )}
     </div>
   );
