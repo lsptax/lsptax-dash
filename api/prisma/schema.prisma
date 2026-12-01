@@ -78,6 +78,7 @@ model User {
   createdAt DateTime @default(now())
 
   consultedProperties Property[] @relation("PropertyConsultant")
+  decidedPropertyChangeRequests PropertyChangeRequest[] @relation("PropertyChangeRequestDecidedBy")
 }
 
 model Client {
@@ -110,6 +111,9 @@ model Client {
   properties             Property[]
   contracts              Contract[]
   invoiceDeliveries      InvoiceDelivery[]
+  portalLoginCodes       PortalLoginCode[]
+  propertyListSubmissions PropertyListSubmission[]
+  propertyChangeRequests PropertyChangeRequest[]
 
   @@index([clientName])
   @@index([email])
@@ -180,6 +184,7 @@ model Property {
   invoices               Invoice[]
   contracts              Contract[]
   hearings               Hearing[]
+  changeRequests         PropertyChangeRequest[]
 
   @@index([clientId])
   @@index([consultantId])
@@ -367,4 +372,88 @@ model EmailTemplate {
   bodyHtml  String
   updatedAt DateTime @updatedAt
   updatedBy Int?
+}
+
+// ─── Client portal ──────────────────────────────────────────────────────────
+// Clients sign in without a password. Every client add/edit/archive/restore is stored as a
+// PropertyChangeRequest and only touches Property once a staff user approves it.
+
+enum PropertyListSubmissionStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum PropertyChangeAction {
+  ADD
+  UPDATE
+  ARCHIVE
+  RESTORE
+  CONFIRM
+}
+
+enum PropertyChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// One-time client sign-in: a 6-digit code and a magic-link token, stored as SHA-256 hashes only.
+model PortalLoginCode {
+  id            Int       @id @default(autoincrement())
+  clientId      Int
+  codeHash      String
+  linkTokenHash String    @unique
+  /// Wrong code guesses against this row; the row stops verifying after the limit
+  attempts      Int       @default(0)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+/// A client's property list for one tax year. A client has at most one DRAFT at a time.
+model PropertyListSubmission {
+  id          Int                          @id @default(autoincrement())
+  clientId    Int
+  taxYear     Int
+  status      PropertyListSubmissionStatus @default(DRAFT)
+  submittedAt DateTime?
+  createdAt   DateTime                     @default(now())
+  updatedAt   DateTime                     @updatedAt
+
+  client      Client                       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  requests    PropertyChangeRequest[]
+
+  @@index([clientId, taxYear, status])
+}
+
+/// A pending client change. propertyId is null for ADD.
+model PropertyChangeRequest {
+  id              Int                    @id @default(autoincrement())
+  submissionId    Int
+  clientId        Int
+  propertyId      Int?
+  action          PropertyChangeAction
+  /// Proposed allowlisted property fields (ADD, UPDATE)
+  payload         Json?
+  /// Allowlisted property fields at the time of the request (UPDATE)
+  before          Json?
+  status          PropertyChangeStatus   @default(PENDING)
+  decidedByUserId Int?
+  decidedAt       DateTime?
+  decisionNote    String?                @db.Text
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  submission      PropertyListSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  client          Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  property        Property?              @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  decidedBy       User?                  @relation("PropertyChangeRequestDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([submissionId])
+  @@index([clientId, status])
+  @@index([propertyId])
 }

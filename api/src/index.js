@@ -6,11 +6,14 @@ import invoiceRoutes from "./routes/invoiceRoutes.js";
 import csvRoutes from "./routes/csvRoutes.js";
 import contractRoutes from "./routes/contractRoutes.js";
 import reportRoutes from "./routes/reportRoutes.js";
+import clientAuthRoutes from "./routes/clientAuthRoutes.js";
+import clientPortalRoutes from "./routes/clientPortalRoutes.js";
 import { docusignWebhook } from "./controller/contractController.js";
 import { brevoWebhook } from "./controller/invoiceController.js";
 import { addProspect } from "./controller/prospectController.js";
 import cors from "cors";
 import { protect } from "./middleware/auth.js";
+import { protectClient } from "./middleware/clientAuth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { assertDocusignGoLiveConfigOrExit } from "./utils/docusignEnv.js";
 import { applyAppSettingsFromDb } from "./utils/appSettings.js";
@@ -100,6 +103,10 @@ app.use("/csv", protect, csvRoutes);
 app.use("/report", protect, reportRoutes);
 // Contract routes (preview, send, list, poll, download URL) — protected
 app.use("/api/contracts", protect, contractRoutes);
+// Client portal: passwordless sign-in and the signed-in client's own data. Staff tokens get 401 here,
+// and client tokens get 401 on every staff mount above.
+app.use("/client-auth", clientAuthRoutes);
+app.use("/client", protectClient, clientPortalRoutes);
 app.use("/", (req, res) => {
   res.status(200).send("SERVER RUNNING...");
 });
