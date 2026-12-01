@@ -11,6 +11,11 @@ import NotFoundPage from "./page/NotFoundPage";
 import { PortalRouteElements } from "./routes/portalRouteElements";
 import PrivacyPolicyPage from "./page/PrivacyPolicyPage";
 import TermsOfUsePage from "./page/TermsOfUsePage";
+import ClientProtectedRoute from "./utils/ClientProtectedRoute";
+import ClientLoginPage from "./page/client/ClientLoginPage";
+import ClientPortalLayout from "./page/client/ClientPortalLayout";
+import ClientDashboardPage from "./page/client/ClientDashboardPage";
+import ClientPropertyPage from "./page/client/ClientPropertyPage";
 
 function ThemeRouteSync() {
   const { pathname } = useLocation();
@@ -47,6 +52,19 @@ function App() {
           }
         >
           {PortalRouteElements()}
+        </Route>
+        {/* Client portal: separate login and token from the staff /portal */}
+        <Route path="/client/login" element={<ClientLoginPage />} />
+        <Route
+          path="/client"
+          element={
+            <ClientProtectedRoute>
+              <ClientPortalLayout />
+            </ClientProtectedRoute>
+          }
+        >
+          <Route index element={<ClientDashboardPage />} />
+          <Route path="properties/:id" element={<ClientPropertyPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

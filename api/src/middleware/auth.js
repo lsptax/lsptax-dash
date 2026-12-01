@@ -14,8 +14,15 @@ export const blacklistToken = (jti) => {
   tokenBlacklist.add(jti);
 };
 
+/** `aud` on client portal tokens. Staff tokens have no audience. */
+export const CLIENT_TOKEN_AUDIENCE = "client";
+
+export const isClientToken = (decoded) =>
+  [].concat(decoded?.aud ?? []).includes(CLIENT_TOKEN_AUDIENCE);
+
 /**
- * Protect routes: require valid JWT in Authorization: Bearer <token>.
+ * Protect staff routes: require valid JWT in Authorization: Bearer <token>.
+ * Client portal tokens are signed with the same secret, so they are rejected here explicitly.
  * Sets req.user = { userId, jti, ... } on success.
  */
 export const protect = (req, res, next) => {
@@ -32,7 +39,7 @@ export const protect = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, SECRET_KEY);
-    if (decoded.jti && isTokenBlacklisted(decoded.jti)) {
+    if (isClientToken(decoded) || (decoded.jti && isTokenBlacklisted(decoded.jti))) {
       return res.status(401).json({ message: "Unauthorized" });
     }
     req.user = decoded;

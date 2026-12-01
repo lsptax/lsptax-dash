@@ -1,6 +1,6 @@
 import { Navigate } from "react-router-dom";
 
-function isJwtExpired(token: string): boolean {
+export function isJwtExpired(token: string): boolean {
   // If token isn't a JWT, treat it as invalid/expired.
   const parts = token.split(".");
   if (parts.length !== 3) return true;
