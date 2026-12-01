@@ -12,8 +12,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { deleteClient, archiveItem } from "@/api/api";
+import { deleteClient } from "@/api/api";
 import { useToast } from "@/hooks/use-toast";
+import {
+  ArchiveClientDescription,
+  MoveClientToActiveDescription,
+  useClientArchiveToggle,
+} from "../ClientArchiveButton";
 
 export type ClientRow = {
   isArchived: boolean;
@@ -39,6 +44,9 @@ export function ClientActionsCell({
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  const { archive: handleArchive, moveToActive: handleMoveToActive } =
+    useClientArchiveToggle(clientId);
+
   const refreshCounts = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["clients"] }),
@@ -47,9 +55,6 @@ export function ClientActionsCell({
       queryClient.invalidateQueries({ queryKey: ["hearings"] }),
       queryClient.invalidateQueries({ queryKey: ["owner-dashboard"] }),
     ]);
-
-  const propertyCountFrom = (result: { record?: { archivedPropertyCount?: number } }) =>
-    Number(result?.record?.archivedPropertyCount ?? 0);
 
   const handleDelete = async () => {
     try {
@@ -68,48 +73,6 @@ export function ClientActionsCell({
     }
   };
 
-  const handleArchive = async () => {
-    try {
-      const result = await archiveItem("client", Number(clientId));
-      const propertyCount = propertyCountFrom(result);
-      await refreshCounts();
-      toast({
-        title: "✓ Client archived successfully",
-        description:
-          propertyCount > 0
-            ? `The client and ${propertyCount} ${propertyCount === 1 ? "property" : "properties"} are archived.`
-            : "The client has been archived.",
-      });
-    } catch {
-      toast({
-        variant: "destructive",
-        title: "Failed to archive the client",
-        description: "An unexpected error occurred. Please try again.",
-      });
-    }
-  };
-
-  const handleMoveToActive = async () => {
-    try {
-      const result = await archiveItem("client", Number(clientId));
-      const propertyCount = propertyCountFrom(result);
-      await refreshCounts();
-      toast({
-        title: "✓ Client moved to active successfully",
-        description:
-          propertyCount > 0
-            ? `The client and ${propertyCount} ${propertyCount === 1 ? "property" : "properties"} are active again.`
-            : "The client is now active.",
-      });
-    } catch {
-      toast({
-        variant: "destructive",
-        title: "Failed to move the client to active",
-        description: "An unexpected error occurred. Please try again.",
-      });
-    }
-  };
-
   return (
     <div className="flex gap-2">
       {!isArchived ? (
@@ -123,9 +86,7 @@ export function ClientActionsCell({
             <AlertDialogHeader>
               <AlertDialogTitle>Archive Client</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to archive client {clientName} (#{clientNum})?
-                Active properties are archived with the client. Properties that
-                were already archived stay archived.
+                <ArchiveClientDescription clientName={clientName} clientNum={clientNum} />
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -151,9 +112,7 @@ export function ClientActionsCell({
               <AlertDialogHeader>
                 <AlertDialogTitle>Move Client to Active</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Are you sure you want to move client {clientName} (#{clientNum}) to
-                  active? Properties archived with the client come back. Properties
-                  archived on their own stay archived.
+                  <MoveClientToActiveDescription clientName={clientName} clientNum={clientNum} />
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

@@ -14,6 +14,7 @@ import { EntityDetailRow, EntityDetailsCard } from "../shared/EntityDetailRow";
 import { SendEnvelopeDialog } from "../shared/SendEnvelopeDialog";
 import { SendClientEmailDialog } from "./SendClientEmailDialog";
 import { DownloadInvoiceSummaryButton } from "./DownloadInvoiceSummaryButton";
+import { ClientArchiveButton } from "./ClientArchiveButton";
 import { useEntityContracts } from "@/hooks/useEntityContracts";
 import { NotesAside, notesPanelClass, useNotesPanel } from "../shared/NotesAside";
 import { editClient } from "@/api/api";
@@ -95,6 +96,7 @@ const ClientPage = () => {
     (p) => !(p.isArchived ?? p.IsArchived)
   );
   const clientNumber = getStaffClientNumber(client.clientNumber, client.CLIENTNumber);
+  const isArchived = Boolean(client.isArchived ?? client.IsArchived);
   const clientInvoicesTo = clientNumber
     ? routes.invoices.list({ search: `#${clientNumber}` })
     : routes.invoices.list();
@@ -132,8 +134,21 @@ const ClientPage = () => {
               Create Contract
             </Button>
           </NavLink>
+          <ClientArchiveButton
+            clientId={client.id}
+            clientNum={clientNumber ?? ""}
+            clientName={client.clientName ?? ""}
+            isArchived={isArchived}
+            onChanged={fetchClientData}
+          />
         </div>
       </div>
+
+      {isArchived && (
+        <p className="mb-4 rounded-md border border-border bg-muted px-4 py-2 text-sm text-muted-foreground">
+          This client is archived. Use Move to Active to restore it.
+        </p>
+      )}
 
       <div className={notesPanelClass(notesPanel.open)}>
         <div className="contents lg:block lg:min-w-0">
