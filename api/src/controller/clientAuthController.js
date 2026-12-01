@@ -9,15 +9,25 @@ const isProd = process.env.NODE_ENV === "production";
 /** Same answer for every email, so the endpoint does not reveal who is a client. */
 export const CLIENT_LOGIN_REQUEST_MESSAGE = "If this email is on file, we sent a sign-in link.";
 
-/** Site origin for the magic link: CLIENT_PORTAL_URL, else the first CORS origin, else the local web app. */
+/**
+ * Site origin for the magic link. Production requires CLIENT_PORTAL_URL: a guessed origin would email
+ * clients a broken link. Elsewhere it falls back to the first CORS origin, then the local web app.
+ */
 export function clientPortalUrl() {
   const explicit = (process.env.CLIENT_PORTAL_URL || "").trim();
   if (explicit) return explicit;
+  if (isProd) {
+    throw new Error("CLIENT_PORTAL_URL is not set; client portal sign-in emails are not being sent");
+  }
   const firstCorsOrigin = (process.env.CORS_ORIGIN || "")
     .split(",")
     .map((o) => o.trim().replace(/^"|"$/g, ""))
     .find((o) => o && o !== "*");
   return firstCorsOrigin || "http://localhost:5173";
+}
+
+if (isProd && !(process.env.CLIENT_PORTAL_URL || "").trim()) {
+  console.error("CLIENT_PORTAL_URL is not set. Client portal sign-in emails will not be sent until it is.");
 }
 
 // Local databases are often copies of real client data, so outside production the login email is only

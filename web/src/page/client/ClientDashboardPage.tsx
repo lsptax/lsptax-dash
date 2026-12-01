@@ -4,15 +4,25 @@ import { ChevronRight, Home } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getClientMe, getClientProperties } from "@/api/clientPortal";
+import {
+  CLIENT_PORTAL_QUERY_KEY,
+  CLIENT_PORTAL_QUERY_OPTIONS,
+  getClientMe,
+  getClientProperties,
+} from "@/api/clientPortal";
 import { clientMeQueryKey } from "./ClientPortalLayout";
 import { clientPropertyTypeLabel, countyCityLine, dash } from "./clientPropertyDisplay";
 
 export default function ClientDashboardPage() {
-  const { data: me } = useQuery({ queryKey: clientMeQueryKey, queryFn: getClientMe });
+  const { data: me } = useQuery({
+    queryKey: clientMeQueryKey,
+    queryFn: getClientMe,
+    ...CLIENT_PORTAL_QUERY_OPTIONS,
+  });
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["client-portal", "properties"],
+    queryKey: [...CLIENT_PORTAL_QUERY_KEY, "properties"],
     queryFn: getClientProperties,
+    ...CLIENT_PORTAL_QUERY_OPTIONS,
   });
 
   return (

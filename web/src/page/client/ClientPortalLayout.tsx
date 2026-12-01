@@ -1,19 +1,31 @@
 import Logo from "@/assets/logo.png";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { CLIENT_LOGIN_PATH, getClientMe, logoutClient } from "@/api/clientPortal";
+import {
+  CLIENT_LOGIN_PATH,
+  CLIENT_PORTAL_QUERY_KEY,
+  CLIENT_PORTAL_QUERY_OPTIONS,
+  getClientMe,
+  logoutClient,
+} from "@/api/clientPortal";
 
-export const clientMeQueryKey = ["client-portal", "me"] as const;
+export const clientMeQueryKey = [...CLIENT_PORTAL_QUERY_KEY, "me"] as const;
 
 export default function ClientPortalLayout() {
   const navigate = useNavigate();
-  const { data: me } = useQuery({ queryKey: clientMeQueryKey, queryFn: getClientMe });
+  const queryClient = useQueryClient();
+  const { data: me } = useQuery({
+    queryKey: clientMeQueryKey,
+    queryFn: getClientMe,
+    ...CLIENT_PORTAL_QUERY_OPTIONS,
+  });
 
   async function onSignOut() {
     await logoutClient();
+    queryClient.removeQueries({ queryKey: CLIENT_PORTAL_QUERY_KEY });
     navigate(CLIENT_LOGIN_PATH, { replace: true });
   }
 

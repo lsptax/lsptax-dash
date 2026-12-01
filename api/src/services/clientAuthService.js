@@ -30,19 +30,26 @@ export function normalizeLoginEmail(email) {
   return typeof email === "string" ? email.trim() : "";
 }
 
-/** Active CLIENT rows for this email (at most 2 — enough to tell "one" from "shared"). */
+/**
+ * Active CLIENT rows for this email (at most 2 — enough to tell "one" from "shared").
+ * Stored emails can carry stray spaces from imports, so the database narrows with `contains`
+ * and the exact match is checked here on the trimmed value.
+ */
 async function findActiveClientsByEmail(db, email) {
-  const normalized = normalizeLoginEmail(email);
+  const normalized = normalizeLoginEmail(email).toLowerCase();
   if (!normalized) return [];
-  return db.client.findMany({
+  const candidates = await db.client.findMany({
     where: {
       type: "CLIENT",
       isArchived: false,
-      email: { equals: normalized, mode: "insensitive" },
+      email: { contains: normalized, mode: "insensitive" },
     },
     select: { id: true, clientName: true, email: true },
-    take: 2,
+    take: 20,
   });
+  return candidates
+    .filter((c) => normalizeLoginEmail(c.email).toLowerCase() === normalized)
+    .slice(0, 2);
 }
 
 /**
@@ -153,15 +160,17 @@ export async function verifyClientLogin({ db, email, code, token, now = new Date
   if (!client) return null;
 
   const row = await latestOpenCode(db, client.id);
-  if (!row || row.expiresAt <= now || row.attempts >= LOGIN_CODE_MAX_ATTEMPTS) return null;
+  if (!row || row.expiresAt <= now) return null;
 
-  if (!hashesEqual(row.codeHash, hashLoginSecret(normalizedCode))) {
-    await db.portalLoginCode.update({
-      where: { id: row.id },
-      data: { attempts: { increment: 1 } },
-    });
-    return null;
-  }
+  // Claim this guess in one conditional update before comparing, so parallel requests
+  // cannot all read the same attempts count and get past the limit.
+  const { count: claimed } = await db.portalLoginCode.updateMany({
+    where: { id: row.id, consumedAt: null, attempts: { lt: LOGIN_CODE_MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (claimed !== 1) return null;
+
+  if (!hashesEqual(row.codeHash, hashLoginSecret(normalizedCode))) return null;
 
   return (await consume(db, row, now)) ? client : null;
 }

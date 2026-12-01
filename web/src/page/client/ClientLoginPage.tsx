@@ -1,5 +1,5 @@
 import Logo from "@/assets/logo.png";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,12 +7,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { requestClientLoginCode, verifyClientLogin } from "@/api/clientPortal";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  CLIENT_PORTAL_QUERY_KEY,
+  requestClientLoginCode,
+  verifyClientLogin,
+} from "@/api/clientPortal";
 
 const CLIENT_HOME = "/client";
 
 export default function ClientLoginPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const linkToken = searchParams.get("token");
 
@@ -26,17 +32,23 @@ export default function ClientLoginPage() {
   // A magic link works once; StrictMode runs effects twice in dev, so guard the call.
   const linkAttempted = useRef(false);
 
+  // Drop anything cached for a previous client before showing the new one's data.
+  const enterPortal = useCallback(() => {
+    queryClient.removeQueries({ queryKey: CLIENT_PORTAL_QUERY_KEY });
+    navigate(CLIENT_HOME, { replace: true });
+  }, [navigate, queryClient]);
+
   useEffect(() => {
     if (!linkToken || linkAttempted.current) return;
     linkAttempted.current = true;
     verifyClientLogin({ token: linkToken })
-      .then(() => navigate(CLIENT_HOME, { replace: true }))
+      .then(enterPortal)
       .catch((err: Error) => {
         setError(`${err.message} Enter your email to get a new code.`);
         setVerifyingLink(false);
         navigate("/client/login", { replace: true });
       });
-  }, [linkToken, navigate]);
+  }, [linkToken, navigate, enterPortal]);
 
   async function onRequestCode(e: FormEvent) {
     e.preventDefault();
@@ -66,7 +78,7 @@ export default function ClientLoginPage() {
     setError(null);
     try {
       await verifyClientLogin({ email: email.trim(), code });
-      navigate(CLIENT_HOME, { replace: true });
+      enterPortal();
     } catch (err) {
       setError((err as Error).message);
     } finally {

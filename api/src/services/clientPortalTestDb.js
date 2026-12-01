@@ -5,7 +5,7 @@
 
 function matchesEmail(value, filter) {
   if (filter === undefined) return true;
-  return (value ?? "").toLowerCase() === filter.equals.toLowerCase();
+  return (value ?? "").toLowerCase().includes(filter.contains.toLowerCase());
 }
 
 function pickSelected(row, select) {
@@ -21,6 +21,8 @@ function matchesWhere(row, where = {}) {
       if (!matchesEmail(row.email, value)) return false;
     } else if (value && typeof value === "object" && "gte" in value) {
       if (!(row[key] >= value.gte)) return false;
+    } else if (value && typeof value === "object" && "lt" in value) {
+      if (!(row[key] < value.lt)) return false;
     } else if (row[key] !== value) {
       return false;
     }
@@ -76,14 +78,14 @@ export function createClientPortalTestDb({ clients = [], properties = [] } = {})
         const rows = codes.filter((r) => matchesWhere(r, where)).sort((a, b) => b.id - a.id);
         return rows[0] ? { ...rows[0] } : null;
       },
-      update: async ({ where, data }) => {
-        const row = codes.find((r) => r.id === where.id);
-        if (data.attempts?.increment) row.attempts += data.attempts.increment;
-        return { ...row };
-      },
+      // Applied in one synchronous step, like a single SQL UPDATE.
       updateMany: async ({ where, data }) => {
         const rows = codes.filter((r) => matchesWhere(r, where));
-        for (const row of rows) Object.assign(row, data);
+        for (const row of rows) {
+          for (const [key, value] of Object.entries(data)) {
+            row[key] = value && typeof value === "object" && "increment" in value ? row[key] + value.increment : value;
+          }
+        }
         return { count: rows.length };
       },
     },

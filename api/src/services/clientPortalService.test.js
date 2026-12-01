@@ -106,7 +106,7 @@ describe("listClientProperties", () => {
 describe("getClientProperty", () => {
   it("returns only allowlisted fields for the client's own property", async () => {
     const result = await getClientProperty(fixtureDb(), clientScope(1), "2");
-    assert.deepEqual(Object.keys(result).sort(), ["id", "isArchived", ...CLIENT_PROPERTY_FIELDS].sort());
+    assert.deepEqual(Object.keys(result).sort(), ["id", ...CLIENT_PROPERTY_FIELDS].sort());
     for (const field of INTERNAL_FIELDS) assert.ok(!(field in result), `${field} leaked`);
   });
 
@@ -115,5 +115,9 @@ describe("getClientProperty", () => {
     await assert.rejects(getClientProperty(db, clientScope(1), "10"), (err) => err.statusCode === 404);
     await assert.rejects(getClientProperty(db, clientScope(1), "999"), (err) => err.statusCode === 404);
     await assert.rejects(getClientProperty(db, clientScope(1), "abc"), (err) => err.statusCode === 404);
+  });
+
+  it("gives a 404 for the client's own archived property, which is not on the list", async () => {
+    await assert.rejects(getClientProperty(fixtureDb(), clientScope(1), "4"), (err) => err.statusCode === 404);
   });
 });

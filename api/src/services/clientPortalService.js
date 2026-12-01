@@ -20,16 +20,19 @@ export async function listClientProperties(db, scope) {
   };
 }
 
-/** One of the session client's properties. A missing id and another client's id are the same 404. */
+/**
+ * One of the session client's active properties. A missing id, another client's id and an archived
+ * property are the same 404, matching what the list shows.
+ */
 export async function getClientProperty(db, scope, rawId) {
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) throw new ClientScopeError();
 
   const row = await db.property.findFirst({
-    where: scope.where({ id }),
-    select: { ...clientPropertySelect(), clientId: true, isArchived: true },
+    where: scope.where({ id, isArchived: false }),
+    select: { ...clientPropertySelect(), clientId: true },
   });
   scope.assertOwns(row);
 
-  return { ...pickClientProperty(row), isArchived: row.isArchived };
+  return pickClientProperty(row);
 }

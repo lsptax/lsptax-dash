@@ -21,6 +21,8 @@ function fixtureDb() {
       { id: 4, type: "CLIENT", isArchived: true, clientName: "Archived", email: "old@example.com" },
       { id: 5, type: "CLIENT", isArchived: false, clientName: "Shared 1", email: "shared@example.com" },
       { id: 6, type: "CLIENT", isArchived: false, clientName: "Shared 2", email: "shared@example.com" },
+      { id: 7, type: "CLIENT", isArchived: false, clientName: "Spaced", email: "  spaced@example.com " },
+      { id: 8, type: "CLIENT", isArchived: false, clientName: "Longer", email: "xa@example.com" },
     ],
   });
 }
@@ -39,6 +41,20 @@ describe("requestClientLogin", () => {
     assert.equal(db.sentEmails[0].toEmail, "a@example.com");
     assert.ok(db.sentEmails[0].htmlContent.includes(result.code));
     assert.ok(result.link.startsWith("https://www.example.com/client/login?token="));
+  });
+
+  it("matches a stored email that has stray spaces", async () => {
+    const db = fixtureDb();
+    const result = await request(db, "Spaced@example.com");
+    assert.equal(result.sent, true);
+    assert.equal(result.clientId, 7);
+    assert.equal(db.sentEmails[0].toEmail, "spaced@example.com");
+  });
+
+  it("does not match an email that only contains the typed one", async () => {
+    const db = fixtureDb();
+    const result = await request(db, "a@example.com");
+    assert.equal(result.clientId, 1);
   });
 
   it("stores hashes only", async () => {
@@ -141,6 +157,18 @@ describe("verifyClientLogin", () => {
     for (let i = 0; i < LOGIN_CODE_MAX_ATTEMPTS; i += 1) {
       assert.equal(await verifyClientLogin({ db, email: "a@example.com", code: wrong, now: T0 }), null);
     }
+    assert.equal(await verifyClientLogin({ db, email: "a@example.com", code, now: T0 }), null);
+  });
+
+  it(`allows only ${LOGIN_CODE_MAX_ATTEMPTS} guesses when they arrive at the same time`, async () => {
+    const db = fixtureDb();
+    const { code } = await request(db, "a@example.com");
+    const wrong = code === "000000" ? "111111" : "000000";
+    const guesses = Array.from({ length: 20 }, () =>
+      verifyClientLogin({ db, email: "a@example.com", code: wrong, now: T0 })
+    );
+    await Promise.all(guesses);
+    assert.equal(db.codes[0].attempts, LOGIN_CODE_MAX_ATTEMPTS);
     assert.equal(await verifyClientLogin({ db, email: "a@example.com", code, now: T0 }), null);
   });
 

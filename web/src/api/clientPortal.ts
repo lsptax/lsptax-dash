@@ -7,6 +7,18 @@ import { getApiBaseUrl } from "./client";
 export const CLIENT_TOKEN_KEY = "clientToken";
 export const CLIENT_LOGIN_PATH = "/client/login";
 
+/** Root of every client portal query key. Removed on sign-in and sign-out so one client never sees another's cache. */
+export const CLIENT_PORTAL_QUERY_KEY = ["client-portal"] as const;
+
+/**
+ * Client portal pages show their own error states, and a 401 already sends the client to sign in,
+ * so the global "Couldn’t load data" toast is turned off for these queries.
+ */
+export const CLIENT_PORTAL_QUERY_OPTIONS = {
+  meta: { suppressGlobalErrorToast: true },
+  retry: false,
+} as const;
+
 export type ClientPropertyType = "RESIDENTIAL" | "COMMERCIAL" | "BPP" | "LAND" | null;
 
 export interface ClientProperty {

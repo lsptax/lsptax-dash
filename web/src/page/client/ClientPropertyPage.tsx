@@ -5,7 +5,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getClientProperty } from "@/api/clientPortal";
+import {
+  CLIENT_PORTAL_QUERY_KEY,
+  CLIENT_PORTAL_QUERY_OPTIONS,
+  getClientProperty,
+} from "@/api/clientPortal";
 import { clientPropertyTypeLabel, dash } from "./clientPropertyDisplay";
 
 function BackLink() {
@@ -23,8 +27,9 @@ function BackLink() {
 export default function ClientPropertyPage() {
   const { id = "" } = useParams();
   const { data: property, isLoading, isError } = useQuery({
-    queryKey: ["client-portal", "property", id],
+    queryKey: [...CLIENT_PORTAL_QUERY_KEY, "property", id],
     queryFn: () => getClientProperty(id),
+    ...CLIENT_PORTAL_QUERY_OPTIONS,
   });
 
   if (isLoading) {
