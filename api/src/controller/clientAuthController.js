@@ -32,6 +32,31 @@ async function sendLoginEmail(params) {
   await sendTransactionalEmail(params);
 }
 
+const DEV_SKIP_REASONS = {
+  no_single_active_client:
+    "no code: the email must match exactly one active CLIENT (not a prospect, not archived, not shared)",
+  rate_limited: "no code: 5 codes already sent to this client in the last hour",
+};
+
+/** Local testing only: print the code and link, or why none was made. Never runs in production. */
+function logDevLoginResult(email, result) {
+  if (!result.sent) {
+    console.log(`[client-portal] ${email}: ${DEV_SKIP_REASONS[result.reason] ?? result.reason}`);
+    return;
+  }
+  console.log(
+    [
+      "",
+      "──────── client portal sign-in (dev) ────────",
+      `  email:  ${email}  (client ${result.clientId})`,
+      `  code:   ${result.code}`,
+      `  link:   ${result.link}`,
+      "─────────────────────────────────────────────",
+      "",
+    ].join("\n")
+  );
+}
+
 export async function requestLogin(req, res) {
   // Respond before the lookup and send finish, so timing does not reveal whether the email matched.
   res.status(200).json({ message: CLIENT_LOGIN_REQUEST_MESSAGE });
@@ -43,9 +68,7 @@ export async function requestLogin(req, res) {
       portalUrl: clientPortalUrl(),
       sendEmail: sendLoginEmail,
     });
-    if (!isProd && result.sent) {
-      console.log(`[client-portal] login code for client ${result.clientId}: ${result.code} · ${result.link}`);
-    }
+    if (!isProd) logDevLoginResult(req.body?.email, result);
   } catch (error) {
     console.error("Client login request failed:", error);
   }
