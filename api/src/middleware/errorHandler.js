@@ -12,5 +12,6 @@ export const errorHandler = (err, req, res, next) => {
   }
   const status = err.statusCode || err.status || 500;
   const message = err.message || "Server error";
-  res.status(status).json({ message });
+  // Client errors may carry structured details (e.g. which fields conflict); server errors never do.
+  res.status(status).json(status < 500 && err.details ? { message, details: err.details } : { message });
 };

@@ -15,6 +15,7 @@ import cors from "cors";
 import { protect } from "./middleware/auth.js";
 import { protectClient } from "./middleware/clientAuth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { systemAuditSource } from "./utils/auditContext.js";
 import { assertDocusignGoLiveConfigOrExit } from "./utils/docusignEnv.js";
 import { applyAppSettingsFromDb } from "./utils/appSettings.js";
 import "./utils/loadEnv.js";
@@ -74,11 +75,12 @@ app.use(
 app.post(
   "/webhooks/docusign",
   express.raw({ type: "application/json" }),
+  systemAuditSource("webhook:docusign"),
   docusignWebhook
 );
 
 // Brevo transactional email tracking webhook (JSON body)
-app.post("/webhooks/brevo", express.json(), brevoWebhook);
+app.post("/webhooks/brevo", express.json(), systemAuditSource("webhook:brevo"), brevoWebhook);
 
 // Invoice send posts base64 PDFs (up to 10 MB per file). Default 100kb limit rejects those payloads.
 app.use(express.json({ limit: "50mb" }));
@@ -96,7 +98,7 @@ app.use((req, res, next) => {
 app.use("/auth", authRoutes);
 app.use("/api", protect, dataRoutes);
 // Public landing-page inquiry: allow creating a prospect without JWT
-app.post("/action/add-prospect", addProspect);
+app.post("/action/add-prospect", systemAuditSource("public:add-prospect"), addProspect);
 app.use("/action", protect, actionRoutes);
 app.use("/invoice", protect, invoiceRoutes);
 app.use("/csv", protect, csvRoutes);

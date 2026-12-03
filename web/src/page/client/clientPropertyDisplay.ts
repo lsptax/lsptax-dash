@@ -19,3 +19,11 @@ export function countyCityLine(cadCounty: string | null, cadCity: string | null)
   const parts = [cadCity?.trim(), cadCounty?.trim() ? `${cadCounty.trim()} County` : null].filter(Boolean);
   return parts.length ? parts.join(" · ") : "—";
 }
+
+export function formatClientDate(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+}

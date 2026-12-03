@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import { restoreAuditActor } from "../utils/auditContext.js";
 import {
   previewClientPropertyCsv,
   uploadClientPropertyCsv,
@@ -7,6 +8,8 @@ import {
   uploadInvoiceCsv,
 } from "../controller/csvController.js";
 
+// multer continues the request outside its async context, so each upload route re-attaches the
+// signed-in staff user for the audit trail with restoreAuditActor.
 const router = Router();
 
 // Use memory storage for previews and invoice upload (controller reads buffer)
@@ -20,6 +23,7 @@ const diskUpload = multer({ dest: "uploads/" });
 router.post(
   "/preview-clients-properties",
   memoryUpload.single("csv"),
+  restoreAuditActor,
   previewClientPropertyCsv
 );
 
@@ -27,6 +31,7 @@ router.post(
 router.post(
   "/upload-clients-properties",
   diskUpload.single("csv"),
+  restoreAuditActor,
   uploadClientPropertyCsv
 );
 
@@ -35,6 +40,7 @@ router.post(
 router.post(
   "/preview-invoices",
   memoryUpload.single("csv"),
+  restoreAuditActor,
   previewInvoiceCsv
 );
 
@@ -42,6 +48,7 @@ router.post(
 router.post(
   "/upload-invoices",
   memoryUpload.single("csv"),
+  restoreAuditActor,
   uploadInvoiceCsv
 );
 

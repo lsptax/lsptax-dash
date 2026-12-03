@@ -11,7 +11,10 @@ import {
   ChevronRight,
   Calendar,
   Wallet,
+  Inbox,
+  History,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Tooltip,
   TooltipContent,
@@ -22,6 +25,7 @@ import sidebarMark from "@/assets/dashboard/sidebar-mark.png";
 import { routes } from "@/routes/ROUTES";
 import { currentUserCanViewOwnerDashboard } from "@/utils/ownerRole";
 import { cn } from "@/lib/utils";
+import { CLIENT_REQUESTS_QUERY_KEY, getPendingClientChangeCount } from "@/api/clientChanges";
 
 const SIDEBAR_KEY = "lsptax-sidebar-open";
 
@@ -32,6 +36,8 @@ interface MenuOption {
   label: string;
   icon: React.ElementType;
   ownerOnly?: boolean;
+  /** Shows the number of client changes waiting for review */
+  showsPendingCount?: boolean;
 }
 
 const menuOptions: MenuOption[] = [
@@ -42,6 +48,14 @@ const menuOptions: MenuOption[] = [
   { to: routes.invoices.list(), match: "invoices", label: "Invoices", icon: FileText },
   { to: routes.hearings.list(), match: "hearings", label: "Hearings", icon: Calendar },
   { to: routes.prospects.list(), match: "prospects", label: "Prospects", icon: UserPlus },
+  {
+    to: routes.clientRequests(),
+    match: "client-requests",
+    label: "Client requests",
+    icon: Inbox,
+    showsPendingCount: true,
+  },
+  { to: routes.history(), match: "history", label: "History", icon: History },
   { to: routes.csvUploads(), match: "csv-uploads", label: "CSV Uploads", icon: UploadCloud },
 ];
 
@@ -54,6 +68,13 @@ const SideMenu: React.FC = () => {
     } catch {
       return true;
     }
+  });
+
+  const { data: pendingCount = 0 } = useQuery({
+    queryKey: [...CLIENT_REQUESTS_QUERY_KEY, "pending-count"],
+    queryFn: getPendingClientChangeCount,
+    refetchInterval: 60_000,
+    meta: { suppressGlobalErrorToast: true },
   });
 
   useEffect(() => {
@@ -111,9 +132,11 @@ const SideMenu: React.FC = () => {
         <nav className="flex flex-col w-full mt-6 overflow-hidden px-2" aria-label="Portal">
           {menuOptions
             .filter((option) => !option.ownerOnly || currentUserCanViewOwnerDashboard())
-            .map(({ to, match, label, icon: Icon }) => {
+            .map(({ to, match, label, icon: Icon, showsPendingCount }) => {
             const isActive =
               pathTail === match || pathTail.startsWith(`${match}/`);
+            const badge = showsPendingCount && pendingCount > 0 ? pendingCount : 0;
+            const fullLabel = badge ? `${label} (${badge} waiting)` : label;
 
             return (
               <Tooltip key={to}>
@@ -136,10 +159,21 @@ const SideMenu: React.FC = () => {
                     )}
                     <Icon size={22} className={isActive ? "text-foreground" : ""} />
                     {isOpen && <span>{label}</span>}
+                    {badge > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-5 text-primary-foreground tabular-nums",
+                          isOpen ? "ml-auto" : "absolute right-1 top-1 min-w-[1.25rem] text-center leading-4"
+                        )}
+                        aria-label={`${badge} waiting for review`}
+                      >
+                        {badge > 99 ? "99+" : badge}
+                      </span>
+                    )}
                   </NavLink>
                 </TooltipTrigger>
                 {!isOpen && (
-                  <TooltipContent side="right">{label}</TooltipContent>
+                  <TooltipContent side="right">{fullLabel}</TooltipContent>
                 )}
               </Tooltip>
             );

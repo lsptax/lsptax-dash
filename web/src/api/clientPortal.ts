@@ -30,14 +30,81 @@ export interface ClientProperty {
   propertyType: ClientPropertyType;
 }
 
-export interface ClientPropertyListItem extends ClientProperty {
-  listStatus: "EXISTING";
+/** The client-editable fields of a property. */
+export type ClientPropertyFields = Omit<ClientProperty, "id">;
+
+export type ClientChangeAction = "ADD" | "UPDATE" | "ARCHIVE" | "RESTORE" | "CONFIRM";
+export type ClientChangeStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+/** A change the client asked for. `editable` is true while it is on the open, unsubmitted list. */
+export interface ClientChangeRequest {
+  requestId: number;
+  action: ClientChangeAction;
+  status: ClientChangeStatus;
+  editable: boolean;
+  fields: Partial<ClientPropertyFields>;
+}
+
+export interface ClientPendingChanges {
+  pendingAdd: ClientChangeRequest | null;
+  pendingEdit: ClientChangeRequest | null;
+  pendingArchive: ClientChangeRequest | null;
+  pendingRestore: ClientChangeRequest | null;
+  confirmation: ClientChangeRequest | null;
+}
+
+/** A row on the intended list. `id` is null for a new property that has not been approved yet. */
+export interface ClientPropertyListItem extends Omit<ClientProperty, "id">, ClientPendingChanges {
+  id: number | null;
+  listStatus: "EXISTING" | "NEW";
+  isArchived: boolean;
+}
+
+export interface ClientDraftSummary {
+  originalActiveCount: number;
+  added: number;
+  edited: number;
+  archived: number;
+  restored: number;
+  confirmed: number;
+  totalChanges: number;
 }
 
 export interface ClientPropertyList {
   taxYear: number;
+  /** Active properties, plus pending adds and restores, minus pending removals. */
   activeCount: number;
   properties: ClientPropertyListItem[];
+  archived: ClientPropertyListItem[];
+  /** False after a submit, until the client chooses Update my list. */
+  editable: boolean;
+  lastSubmittedAt: string | null;
+  awaitingReviewCount: number;
+  draft: ClientDraftSummary;
+}
+
+export interface ClientPropertyDetail extends ClientProperty, ClientPendingChanges {
+  editable: boolean;
+}
+
+export interface ClientSubmissionChange extends ClientChangeRequest {
+  propertyId: number | null;
+  propertyAddress: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
+
+export interface ClientSubmission {
+  submissionId: number;
+  submittedAt: string;
+  changes: ClientSubmissionChange[];
+}
+
+export interface ClientSubmitResult {
+  submissionId: number;
+  submittedAt: string;
+  changes: number;
+  message: string;
 }
 
 export interface ClientProfile {
@@ -126,9 +193,60 @@ export async function getClientProperties(): Promise<ClientPropertyList> {
 }
 
 /** Returns null when the property is not found (or belongs to someone else — the API does not say which). */
-export async function getClientProperty(id: string): Promise<ClientProperty | null> {
+export async function getClientProperty(id: string): Promise<ClientPropertyDetail | null> {
   const response = await clientFetch(`/client/properties/${encodeURIComponent(id)}`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Failed to load this property");
+  return response.json();
+}
+
+/** Send a list change and return the JSON, or throw with the server's message. */
+async function clientWrite<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const response = await clientFetch(path, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof json?.message === "string" && response.status !== 500
+        ? json.message
+        : "Something went wrong. Please try again."
+    );
+  }
+  return json as T;
+}
+
+export const addClientProperty = (fields: ClientPropertyFields) =>
+  clientWrite<ClientChangeRequest>("/client/properties", "POST", fields);
+
+/** Resolves to `{ withdrawn: true }` when the edit puts every field back to its current value. */
+export const editClientProperty = (id: number, fields: Partial<ClientPropertyFields>) =>
+  clientWrite<ClientChangeRequest | { withdrawn: true }>(`/client/properties/${id}`, "PATCH", fields);
+
+export const archiveClientProperty = (id: number) =>
+  clientWrite<ClientChangeRequest>(`/client/properties/${id}/archive`, "POST");
+
+export const restoreClientProperty = (id: number) =>
+  clientWrite<ClientChangeRequest>(`/client/properties/${id}/restore`, "POST");
+
+export const confirmClientProperty = (id: number) =>
+  clientWrite<ClientChangeRequest>(`/client/properties/${id}/confirm`, "POST");
+
+/** Change a new property's details while the list is still open. */
+export const editClientRequest = (requestId: number, fields: ClientPropertyFields) =>
+  clientWrite<ClientChangeRequest>(`/client/requests/${requestId}`, "PATCH", fields);
+
+/** Undo a change that has not been submitted. */
+export const cancelClientRequest = (requestId: number) =>
+  clientWrite<{ cancelled: true }>(`/client/requests/${requestId}`, "DELETE");
+
+export const startClientDraft = () => clientWrite<{ draftId: number }>("/client/submission/draft", "POST");
+
+export const submitClientList = () => clientWrite<ClientSubmitResult>("/client/submission/submit", "POST");
+
+export async function getClientSubmissions(): Promise<ClientSubmission[]> {
+  const response = await clientFetch("/client/submissions");
+  if (!response.ok) throw new Error("Failed to load your submitted lists");
   return response.json();
 }

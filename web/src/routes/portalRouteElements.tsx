@@ -40,6 +40,8 @@ const CsvUploadsPage = lazy(() => import("@/components/portal/csv/CsvUploadsPage
 const HearingsTable = lazy(() => import("@/components/portal/hearings/HearingsTable"));
 const ProfilePage = lazy(() => import("@/components/portal/account/ProfilePage"));
 const SettingsPage = lazy(() => import("@/components/portal/account/SettingsPage"));
+const ClientRequestsPage = lazy(() => import("@/components/portal/clientRequests/ClientRequestsPage"));
+const HistoryPage = lazy(() => import("@/components/portal/history/HistoryPage"));
 
 /**
  * Child `<Route>` elements for `/portal/*`. Parent layout supplies `<Outlet />` + Suspense.
@@ -125,6 +127,22 @@ export function PortalRouteElements() {
       <Route path="agent" element={<AppointmentForm />} />
       <Route path="invoice" element={<InvoicePage />} />
       <Route path="csv-uploads" element={<CsvUploadsPage />} />
+      <Route
+        path="client-requests"
+        element={
+          <FeatureErrorBoundary label="Client requests">
+            <ClientRequestsPage />
+          </FeatureErrorBoundary>
+        }
+      />
+      <Route
+        path="history"
+        element={
+          <FeatureErrorBoundary label="History">
+            <HistoryPage />
+          </FeatureErrorBoundary>
+        }
+      />
       <Route path="reports" element={<Navigate to={routes.owner()} replace />} />
       <Route path="profile" element={<ProfilePage />} />
       <Route path="settings" element={<SettingsPage />} />

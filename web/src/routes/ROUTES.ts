@@ -198,6 +198,12 @@ export const routes = {
   agentAppointment: () => portalPath("agent"),
 
   csvUploads: () => portalPath("csv-uploads"),
+
+  clientRequests: () => portalPath("client-requests"),
+
+  /** Audit trail of client, property and invoice changes, optionally filtered. */
+  history: (filter: Record<string, string | number | undefined | null> = {}) =>
+    withQuery(portalPath("history"), filter),
 } as const;
 
 /** TanStack Query meta: skip global QueryCache error toast (page shows its own UI). */

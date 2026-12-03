@@ -27,6 +27,12 @@ import {
   deleteHearing,
 } from "../controller/hearingController.js";
 import { toggleArchiveEntity } from "../controller/archiveController.js";
+import {
+  approveAllClientChanges,
+  approveClientChange,
+  rejectClientChange,
+} from "../controller/clientChangeController.js";
+import { invitePortalClient } from "../controller/clientAuthController.js";
 import { previewSignedPdf, signController } from "../controller/signController.js";
 import { downloadSignedPdf } from "../controller/docuSignUtils.js";
 
@@ -59,5 +65,11 @@ router.post("/archive-entity", toggleArchiveEntity);
 router.post("/add-hearing", addHearing);
 router.put("/edit-hearing", editHearing);
 router.post("/delete-hearing", deleteHearing);
+
+// Client portal: send a sign-in link, and decide client change requests.
+router.post("/client-portal/invite", invitePortalClient);
+router.post("/client-changes/:id/approve", approveClientChange);
+router.post("/client-changes/:id/reject", rejectClientChange);
+router.post("/client-submissions/:id/approve-all", approveAllClientChanges);
 
 export default router;

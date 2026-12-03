@@ -1,5 +1,11 @@
 import { Router } from "express";
 import {
+  getAuditLog,
+  getClientSubmissionDetail,
+  getClientSubmissions,
+  getPendingClientChangeCount,
+} from "../controller/clientChangeController.js";
+import {
   getClients,
   getArchiveClients,
   getClientDetails,
@@ -128,5 +134,9 @@ router.patch("/email-templates/:key", requireOwner, patchEmailTemplate);
 router.delete("/email-templates/:key", requireOwner, removeEmailTemplate);
 router.post("/email-templates/:key/reset", requireOwner, postResetEmailTemplate);
 router.get("/hearings", listHearings);
+router.get("/client-submissions", getClientSubmissions);
+router.get("/client-submissions/pending-count", getPendingClientChangeCount);
+router.get("/client-submissions/:id", getClientSubmissionDetail);
+router.get("/audit-log", getAuditLog);
 
 export default router;

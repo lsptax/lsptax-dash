@@ -1,0 +1,369 @@
+/**
+ * End-to-end client portal flow and audit trail against a real Postgres database.
+ * Skipped unless TEST_DATABASE_URL points at a local, throwaway database with all migrations applied:
+ *
+ *   createdb -h localhost -p 5431 -U postgres lsptax_portal_test
+ *   DATABASE_URL=postgresql://postgres@localhost:5431/lsptax_portal_test npx prisma migrate deploy
+ *   TEST_DATABASE_URL=postgresql://postgres@localhost:5431/lsptax_portal_test node --test
+ *
+ * Every test truncates the portal tables, so this refuses to run against a non-local host.
+ */
+import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
+import { auditSqlCommenter, runWithAuditActor } from "../utils/auditContext.js";
+import { clientScope } from "../utils/clientScope.js";
+import {
+  addClientProperty,
+  archiveClientProperty,
+  cancelClientRequest,
+  confirmClientProperty,
+  listClientProperties,
+  restoreClientProperty,
+  startClientDraft,
+  submitClientDraft,
+  updateClientProperty,
+} from "./clientPortalService.js";
+import {
+  PROPERTY_CHANGED,
+  approveClientSubmission,
+  decideClientChange,
+  getClientSubmission,
+  listClientSubmissions,
+} from "./clientChangeReviewService.js";
+import { listAuditLog } from "./auditLogService.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const isLocal = url && /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
+const skip = !url ? "TEST_DATABASE_URL not set" : !isLocal ? "TEST_DATABASE_URL must be a local database" : false;
+
+let db;
+let pool;
+let staffId;
+const A = clientScope(1);
+const B = clientScope(2);
+
+// Prisma queries start when awaited, so the await has to happen inside the actor's context.
+const asStaff = (fn) => runWithAuditActor({ type: "STAFF", userId: staffId, source: "test" }, async () => await fn());
+const asClient = (clientId, fn) =>
+  runWithAuditActor({ type: "CLIENT", clientId, source: "test" }, async () => await fn());
+
+async function reset() {
+  await db.$executeRawUnsafe(
+    'TRUNCATE "AuditLog", "PropertyChangeRequest", "PropertyListSubmission", "Invoice", "Property", "Client", "User" RESTART IDENTITY CASCADE'
+  );
+  const user = await db.user.create({
+    data: { name: "Staff Reviewer", email: "reviewer@example.test", password: "x", type: "staff" },
+  });
+  staffId = user.id;
+  await db.client.create({ data: { id: 1, type: "CLIENT", clientName: "Client A", clientNumber: "A-1", email: "a@example.test" } });
+  await db.client.create({ data: { id: 2, type: "CLIENT", clientName: "Client B", clientNumber: "B-1", email: "b@example.test" } });
+  for (let i = 1; i <= 10; i += 1) {
+    await db.property.create({
+      data: {
+        id: i,
+        clientId: 1,
+        propertyAddress: `${i} Main St`,
+        accountNumber: `R${i}`,
+        cadCounty: "Harris",
+        contingencyFee: "25",
+        notes: "staff only",
+      },
+    });
+  }
+  await db.property.create({ data: { id: 50, clientId: 2, propertyAddress: "50 Client B Rd" } });
+  await db.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Property"', 'id'), 100)`);
+  await db.auditLog.deleteMany();
+}
+
+const activeCount = (clientId) => db.property.count({ where: { clientId, isArchived: false } });
+
+describe("client portal flow (Postgres)", { skip }, () => {
+  before(() => {
+    pool = new pg.Pool({ connectionString: url, max: 4 });
+    db = new PrismaClient({ adapter: new PrismaPg(pool), comments: [auditSqlCommenter] });
+  });
+  after(async () => {
+    await db?.$disconnect();
+    await pool?.end().catch(() => {});
+  });
+  beforeEach(reset);
+
+  /** Plan fixture: 10 active, archive 2, add 5, edit 1 address, confirm 1, then submit. */
+  async function submitPlanFixture() {
+    await archiveClientProperty(db, A, 1);
+    await archiveClientProperty(db, A, 2);
+    for (let i = 1; i <= 5; i += 1) {
+      await addClientProperty(db, A, { propertyAddress: `${i} New Ave`, propertyType: "Residential" });
+    }
+    await updateClientProperty(db, A, 3, { propertyAddress: "3 Main Street", contingencyFee: "0" });
+    await confirmClientProperty(db, A, 4);
+    return submitClientDraft(db, A);
+  }
+
+  it("keeps Property unchanged until approval, then lands on 10 − 2 + 5 = 13", async () => {
+    const rowsBefore = await db.property.count({ where: { clientId: 1 } });
+    const list = await listClientProperties(db, A);
+    assert.equal(list.editable, true);
+
+    await submitPlanFixture();
+    assert.equal(await db.property.count({ where: { clientId: 1 } }), rowsBefore);
+    assert.equal(await activeCount(1), 10);
+    assert.equal((await db.property.findUnique({ where: { id: 3 } })).propertyAddress, "3 Main St");
+
+    const intended = await listClientProperties(db, A);
+    assert.equal(intended.activeCount, 13);
+    assert.equal(intended.editable, false);
+    assert.equal(intended.archived.length, 2);
+    assert.equal(intended.properties.filter((p) => p.listStatus === "NEW").length, 5);
+
+    const [queued] = await listClientSubmissions(db);
+    assert.deepEqual(
+      { original: queued.counts.original, added: queued.counts.added, archived: queued.counts.archived, final: queued.counts.final },
+      { original: 10, added: 5, archived: 2, final: 13 }
+    );
+
+    await asStaff(() => approveClientSubmission(db, { submissionId: queued.id, userId: staffId }));
+    assert.equal(await activeCount(1), 13);
+    const edited = await db.property.findUnique({ where: { id: 3 } });
+    assert.equal(edited.propertyAddress, "3 Main Street");
+    assert.equal(edited.contingencyFee, "25");
+    assert.equal(edited.notes, "staff only");
+    assert.ok(await db.property.findUnique({ where: { id: 1 } }), "archived row still exists");
+    assert.equal(await db.property.count({ where: { clientId: 1 } }), rowsBefore + 5);
+
+    const decided = await getClientSubmission(db, queued.id);
+    assert.equal(decided.counts.original, 10);
+    assert.equal(decided.counts.final, 13);
+    assert.equal(decided.counts.pending, 0);
+
+    const after = await listClientProperties(db, A);
+    assert.equal(after.activeCount, 13);
+    assert.ok(after.properties.every((p) => p.listStatus === "EXISTING"));
+    assert.ok(!(await listClientProperties(db, B)).properties.some((p) => p.propertyAddress.includes("New Ave")));
+  });
+
+  it("rejecting an add and an archive leaves Property as it was; deciding twice is a 409", async () => {
+    await submitPlanFixture();
+    const [queued] = await listClientSubmissions(db);
+    const add = queued.requests.find((r) => r.action === "ADD");
+    const archive = queued.requests.find((r) => r.action === "ARCHIVE");
+
+    await decideClientChange(db, { requestId: add.id, decision: "REJECTED", userId: staffId, note: "Not ours" });
+    await decideClientChange(db, { requestId: archive.id, decision: "REJECTED", userId: staffId });
+    assert.equal(await activeCount(1), 10);
+    assert.equal(await db.property.count({ where: { clientId: 1 } }), 10);
+
+    await assert.rejects(
+      decideClientChange(db, { requestId: add.id, decision: "APPROVED", userId: staffId }),
+      (err) => err.statusCode === 409
+    );
+    const otherAdd = queued.requests.filter((r) => r.action === "ADD")[1];
+    await decideClientChange(db, { requestId: otherAdd.id, decision: "APPROVED", userId: staffId });
+    await assert.rejects(
+      decideClientChange(db, { requestId: otherAdd.id, decision: "APPROVED", userId: staffId }),
+      (err) => err.statusCode === 409
+    );
+    assert.equal(await db.property.count({ where: { clientId: 1 } }), 11, "one property, not two");
+
+    const counts = (await getClientSubmission(db, queued.id)).counts;
+    assert.equal(counts.final, 10 - 1 + 4);
+  });
+
+  it("keeps clients apart", async () => {
+    await assert.rejects(archiveClientProperty(db, B, 1), (err) => err.statusCode === 404);
+    await assert.rejects(updateClientProperty(db, B, 1, { propertyAddress: "x" }), (err) => err.statusCode === 404);
+    const mine = await archiveClientProperty(db, A, 1);
+    await assert.rejects(cancelClientRequest(db, B, mine.requestId), (err) => err.statusCode === 404);
+    assert.equal(await db.propertyChangeRequest.count({ where: { clientId: 2 } }), 0);
+  });
+
+  it("locks the list after submit until Update my list, and refuses a second submit", async () => {
+    await confirmClientProperty(db, A, 1);
+    await submitClientDraft(db, A);
+    await assert.rejects(submitClientDraft(db, A), (err) => err.statusCode === 409);
+    await assert.rejects(archiveClientProperty(db, A, 2), (err) => err.statusCode === 409);
+
+    const first = await startClientDraft(db, A);
+    const second = await startClientDraft(db, A);
+    assert.equal(first.draftId, second.draftId);
+    await archiveClientProperty(db, A, 2);
+    assert.equal(await db.propertyListSubmission.count({ where: { clientId: 1, status: "SUBMITTED" } }), 1);
+  });
+
+  it("dedupes confirms, withdraws an edit set back, ignores extra fields, and restores", async () => {
+    const one = await confirmClientProperty(db, A, 1);
+    const two = await confirmClientProperty(db, A, 1);
+    assert.equal(one.requestId, two.requestId);
+
+    const edit = await updateClientProperty(db, A, 2, { accountNumber: "R2-new", contingencyFee: "0", notes: "hi" });
+    const stored = await db.propertyChangeRequest.findUnique({ where: { id: edit.requestId } });
+    assert.deepEqual(stored.payload, { accountNumber: "R2-new" });
+    assert.equal(stored.before.accountNumber, "R2");
+    assert.deepEqual(await updateClientProperty(db, A, 2, { accountNumber: "R2" }), { withdrawn: true });
+
+    // Stray spaces in the stored value are not a change.
+    await db.property.update({ where: { id: 3 }, data: { propertyAddress: "3 Main St " } });
+    const trimmedOnly = await updateClientProperty(db, A, 3, { propertyAddress: "3 Main St", accountNumber: "R3-new" });
+    assert.deepEqual(trimmedOnly.fields, { accountNumber: "R3-new" });
+
+    await db.property.update({ where: { id: 9 }, data: { isArchived: true } });
+    await restoreClientProperty(db, A, 9);
+    const list = await listClientProperties(db, A);
+    assert.equal(list.activeCount, 10);
+    assert.equal(list.draft.restored, 1);
+    await assert.rejects(submitClientDraft(db, B), (err) => err.statusCode === 409);
+  });
+
+  it("records who changed what, including approvals, scripts and transactions", async () => {
+    await submitPlanFixture();
+    const [queued] = await listClientSubmissions(db);
+    const edit = queued.requests.find((r) => r.action === "UPDATE");
+    await asStaff(() => decideClientChange(db, { requestId: edit.id, decision: "APPROVED", userId: staffId }));
+
+    const { entries } = await listAuditLog(db, { table: "property", recordId: 3 });
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].operation, "UPDATE");
+    assert.deepEqual(entries[0].changedFields, ["propertyAddress"]);
+    assert.equal(entries[0].oldData.propertyAddress, "3 Main St");
+    assert.equal(entries[0].newData.propertyAddress, "3 Main Street");
+    assert.equal(entries[0].actorType, "STAFF");
+    assert.equal(entries[0].actorName, "Staff Reviewer");
+    assert.equal(entries[0].source, `client-change-request:${edit.id}`);
+    assert.equal(entries[0].actorUserId, staffId);
+    assert.equal(entries[0].clientId, 1);
+
+    // A write outside any request is SYSTEM; a client actor survives an interactive transaction.
+    await db.property.update({ where: { id: 5 }, data: { notes: "by script" } });
+    await asClient(2, () => db.$transaction((tx) => tx.property.update({ where: { id: 50 }, data: { cadCity: "Katy" } })));
+    // A write that changes nothing is not logged.
+    await asStaff(() => db.property.update({ where: { id: 6 }, data: { notes: "staff only" } }));
+
+    const script = (await listAuditLog(db, { table: "property", recordId: 5 })).entries[0];
+    assert.equal(script.actorType, "SYSTEM");
+    assert.equal(script.source, "script:clientPortalFlow.integration.test.js");
+    const client = (await listAuditLog(db, { table: "property", recordId: 50 })).entries[0];
+    assert.equal(client.actorType, "CLIENT");
+    assert.equal(client.actorClientId, 2);
+    assert.equal(client.actorName, "Client B (client)");
+    assert.equal((await listAuditLog(db, { table: "property", recordId: 6 })).total, 0);
+
+    // Invoices are traced back to the property's client.
+    await asStaff(() => db.invoice.create({ data: { propertyId: 7, year: 2026, invoiceAmount: 100 } }));
+    await asStaff(() => db.invoice.updateMany({ where: { propertyId: 7 }, data: { isPaid: true } }));
+    const invoiceTrail = await listAuditLog(db, { table: "invoice", clientId: 1 });
+    assert.deepEqual(invoiceTrail.entries.map((e) => e.operation), ["UPDATE", "INSERT"]);
+    assert.deepEqual(invoiceTrail.entries[0].changedFields, ["isPaid"]);
+    assert.equal(invoiceTrail.entries[0].actorName, "Staff Reviewer");
+    assert.match(invoiceTrail.entries[0].recordLabel, /2026 invoice · 7 Main St/);
+
+    // A route with spaces and slashes survives the URL-encoding round trip.
+    await runWithAuditActor({ type: "STAFF", userId: staffId, source: "PUT /action/edit-client" }, async () => {
+      await db.client.update({ where: { id: 2 }, data: { phoneNumber: "713 555 0100" } });
+    });
+    const clientEdit = (await listAuditLog(db, { table: "client", recordId: 2 })).entries[0];
+    assert.equal(clientEdit.source, "PUT /action/edit-client");
+    assert.deepEqual(clientEdit.newData, { phoneNumber: "713 555 0100" });
+
+    // psql and other tools without the comment can still say who they are.
+    const raw = await pool.connect();
+    try {
+      await raw.query("BEGIN");
+      await raw.query(`SELECT set_config('app.audit_actor', $1, true)`, [
+        JSON.stringify({ type: "STAFF", userId: staffId, source: "psql" }),
+      ]);
+      await raw.query(`UPDATE "Property" SET notes = 'from psql' WHERE id = 10`);
+      await raw.query("COMMIT");
+    } finally {
+      raw.release();
+    }
+    const manual = (await listAuditLog(db, { table: "property", recordId: 10 })).entries[0];
+    assert.equal(manual.actorType, "STAFF");
+    assert.equal(manual.source, "psql");
+
+    await assert.rejects(listAuditLog(db, { table: "users" }), (err) => err.statusCode === 400);
+  });
+
+  it("refuses a blank address on an edit", async () => {
+    await assert.rejects(updateClientProperty(db, A, 1, { propertyAddress: "  " }), (err) => err.statusCode === 400);
+    assert.equal(await db.propertyChangeRequest.count(), 0);
+  });
+
+  it("lets the newer of confirm/remove win on the draft, and refuses one that contradicts a submitted list", async () => {
+    await confirmClientProperty(db, A, 1);
+    await archiveClientProperty(db, A, 1);
+    const onDraft = await db.propertyChangeRequest.findMany({ where: { propertyId: 1 } });
+    assert.deepEqual(onDraft.map((r) => r.action), ["ARCHIVE"]);
+
+    await submitClientDraft(db, A);
+    await startClientDraft(db, A);
+    await assert.rejects(confirmClientProperty(db, A, 1), (err) => err.statusCode === 409 && /waiting/.test(err.message));
+    await confirmClientProperty(db, A, 2);
+    await submitClientDraft(db, A);
+    await startClientDraft(db, A);
+    await assert.rejects(archiveClientProperty(db, A, 2), (err) => err.statusCode === 409 && /waiting/.test(err.message));
+  });
+
+  it("ignores last year's lists when deciding whether this year's list is open", async () => {
+    await db.propertyListSubmission.create({
+      data: { clientId: 1, taxYear: 2026, status: "SUBMITTED", submittedAt: new Date() },
+    });
+    assert.equal((await listClientProperties(db, A)).editable, true);
+    await confirmClientProperty(db, A, 1);
+    const drafts = await db.propertyListSubmission.findMany({ where: { clientId: 1, status: "DRAFT" } });
+    assert.deepEqual(drafts.map((d) => d.taxYear), [2027]);
+  });
+
+  it("will not overwrite a staff correction made after the client's edit unless forced", async () => {
+    await updateClientProperty(db, A, 1, { accountNumber: "A1" });
+    await addClientProperty(db, A, { propertyAddress: "9 New Ave" });
+    await submitClientDraft(db, A);
+    await db.property.update({ where: { id: 1 }, data: { accountNumber: "B2" } });
+    const [queued] = await listClientSubmissions(db);
+    const edit = queued.requests.find((r) => r.action === "UPDATE");
+
+    await assert.rejects(
+      decideClientChange(db, { requestId: edit.id, decision: "APPROVED", userId: staffId }),
+      (err) =>
+        err.statusCode === 409 &&
+        err.details.code === PROPERTY_CHANGED &&
+        err.details.conflicts[0].field === "accountNumber" &&
+        err.details.conflicts[0].current === "B2"
+    );
+    assert.equal((await db.property.findUnique({ where: { id: 1 } })).accountNumber, "B2");
+
+    // Approve all applies the rest and leaves the conflicting edit pending.
+    const result = await approveClientSubmission(db, { submissionId: queued.id, userId: staffId });
+    assert.equal(result.approved, 1);
+    assert.deepEqual(result.skipped.map((s) => [s.requestId, s.code]), [[edit.id, PROPERTY_CHANGED]]);
+
+    await decideClientChange(db, { requestId: edit.id, decision: "APPROVED", userId: staffId, force: true });
+    assert.equal((await db.property.findUnique({ where: { id: 1 } })).accountNumber, "A1");
+  });
+
+  it("audits bulk writes once per row, keeps cascaded invoice deletes on the client, and honours SET app.audit_actor", async () => {
+    await asStaff(async () => {
+      await db.property.updateMany({ where: { clientId: 1 }, data: { cadCity: "Katy" } });
+    });
+    const bulk = await listAuditLog(db, { table: "property", clientId: 1 });
+    assert.equal(bulk.total, 10);
+    assert.ok(bulk.entries.every((e) => e.actorUserId === staffId && e.changedFields.join() === "cadCity"));
+
+    await db.invoice.create({ data: { propertyId: 8, year: 2026 } });
+    await db.$executeRawUnsafe('DELETE FROM "Property" WHERE id = 8');
+    const invoiceDelete = (await listAuditLog(db, { table: "invoice", operation: "delete" })).entries[0];
+    assert.equal(invoiceDelete.clientId, 1);
+
+    await db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `SELECT set_config('app.audit_actor', '{"type":"STAFF","userId":${staffId},"source":"maintenance"}', true)`
+      );
+      await tx.property.update({ where: { id: 9 }, data: { notes: "fixed by a script" } });
+    });
+    const scripted = (await listAuditLog(db, { table: "property", recordId: 9 })).entries[0];
+    assert.equal(scripted.actorType, "STAFF");
+    assert.equal(scripted.source, "maintenance");
+  });
+});
