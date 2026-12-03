@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../prisma/prismaClient.js";
+import { clientAuditActor, runWithAuditActor } from "../utils/auditContext.js";
 import { CLIENT_TOKEN_AUDIENCE, SECRET_KEY, isTokenBlacklisted } from "./auth.js";
 
 export const CLIENT_TOKEN_EXPIRES_IN = "12h";
@@ -46,10 +47,11 @@ export function createProtectClient({ db = prisma, secret = SECRET_KEY } = {}) {
       }
       req.client = { id: client.id, clientName: client.clientName, email: client.email };
       req.clientAuth = { clientId: client.id, jti: decoded.jti };
-      next();
     } catch (error) {
-      next(error);
+      return next(error);
     }
+    req.auditActor = clientAuditActor(req, req.client.id);
+    runWithAuditActor(req.auditActor, next);
   };
 }
 

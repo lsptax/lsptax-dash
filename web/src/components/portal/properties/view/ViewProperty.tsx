@@ -28,6 +28,7 @@ import { formatClientNumberDisplay } from "@/utils/clientContact";
 import { EntityDetailRow } from "../../shared/EntityDetailRow";
 import { NotesAside, notesPanelClass, useNotesPanel } from "../../shared/NotesAside";
 import { PROPERTY_TYPES, labelFor } from "@/constants/classification";
+import { HistorySection } from "../../history/HistorySection";
 
 function clampToPropertyInvoiceYear(year: number): number {
   const min = Math.min(...PROPERTY_INVOICE_YEARS);
@@ -424,6 +425,12 @@ const ViewProperty = () => {
       <div className="mt-4">
         <YearTable invoices={property.invoices} showBpp={showBpp} />
       </div>
+
+      <HistorySection
+        className="mt-6"
+        filter={{ table: "property", recordId: Number(activePropertyId) }}
+        showRecord={false}
+      />
       </div>
       </div>
 

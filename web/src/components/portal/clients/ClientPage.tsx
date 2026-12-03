@@ -15,6 +15,8 @@ import { SendEnvelopeDialog } from "../shared/SendEnvelopeDialog";
 import { SendClientEmailDialog } from "./SendClientEmailDialog";
 import { DownloadInvoiceSummaryButton } from "./DownloadInvoiceSummaryButton";
 import { ClientArchiveButton } from "./ClientArchiveButton";
+import { SendPortalLinkButton } from "./SendPortalLinkButton";
+import { HistorySection } from "../history/HistorySection";
 import { useEntityContracts } from "@/hooks/useEntityContracts";
 import { NotesAside, notesPanelClass, useNotesPanel } from "../shared/NotesAside";
 import { editClient } from "@/api/api";
@@ -118,6 +120,13 @@ const ClientPage = () => {
         <BackToListLink fallback={routes.clients.list()} label="Back to clients" />
         <div className="flex flex-wrap items-center gap-2">
           <SendClientEmailDialog clientId={client.id} clientName={client.clientName ?? ""} />
+          {!isArchived && (
+            <SendPortalLinkButton
+              clientId={client.id}
+              clientName={client.clientName ?? ""}
+              email={client.email}
+            />
+          )}
           <SendEnvelopeDialog
             kind="docs"
             entityId={client.id}
@@ -210,6 +219,12 @@ const ClientPage = () => {
             onDownloadSigned={contractsState.downloadSigned}
           />
         </div>
+
+        <HistorySection
+          className="order-5 mt-8 lg:order-none"
+          filter={{ clientId: Number(client.id) }}
+          description="this client, its properties and invoices"
+        />
         </div>
 
         <NotesAside

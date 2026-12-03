@@ -30,7 +30,7 @@ function matchesWhere(row, where = {}) {
   return true;
 }
 
-export function createClientPortalTestDb({ clients = [], properties = [] } = {}) {
+export function createClientPortalTestDb({ clients = [], properties = [], submissions = [], requests = [] } = {}) {
   const codes = [];
   const sentEmails = [];
   let nextCodeId = 1;
@@ -70,6 +70,25 @@ export function createClientPortalTestDb({ clients = [], properties = [] } = {})
         const row = properties.find((p) => matchesWhere(p, where));
         return row ? pickSelected(row, select) : null;
       },
+    },
+    // Read-only here: list writes are covered by clientPortalFlow.integration.test.js against Postgres.
+    propertyListSubmission: {
+      findMany: async ({ where, select }) =>
+        submissions
+          .filter((r) => matchesWhere(r, where))
+          .sort((a, b) => b.id - a.id)
+          .map((r) => pickSelected(r, select)),
+      findFirst: async ({ where, select }) => {
+        const row = submissions.find((r) => matchesWhere(r, where));
+        return row ? pickSelected(row, select) : null;
+      },
+    },
+    propertyChangeRequest: {
+      findMany: async ({ where, select }) =>
+        requests
+          .filter((r) => matchesWhere(r, where))
+          .sort((a, b) => a.id - b.id)
+          .map((r) => pickSelected(r, select)),
     },
     portalLoginCode: {
       count: async ({ where }) => codes.filter((r) => matchesWhere(r, where)).length,

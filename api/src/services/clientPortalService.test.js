@@ -106,7 +106,8 @@ describe("listClientProperties", () => {
 describe("getClientProperty", () => {
   it("returns only allowlisted fields for the client's own property", async () => {
     const result = await getClientProperty(fixtureDb(), clientScope(1), "2");
-    assert.deepEqual(Object.keys(result).sort(), ["id", ...CLIENT_PROPERTY_FIELDS].sort());
+    const pendingKeys = ["pendingAdd", "pendingEdit", "pendingArchive", "pendingRestore", "confirmation", "editable"];
+    assert.deepEqual(Object.keys(result).sort(), ["id", ...CLIENT_PROPERTY_FIELDS, ...pendingKeys].sort());
     for (const field of INTERNAL_FIELDS) assert.ok(!(field in result), `${field} leaked`);
   });
 

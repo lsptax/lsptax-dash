@@ -112,3 +112,51 @@ export function logoutClient(req, res) {
   blacklistToken(req.clientAuth.jti);
   res.status(200).json({ message: "Signed out" });
 }
+
+const INVITE_REFUSALS = {
+  shared_email: (result) => ({
+    status: 409,
+    message: `This email is shared by more than one active client (ids ${result.clientIds.join(", ")}). Give each client its own email first.`,
+  }),
+  rate_limited: () => ({
+    status: 429,
+    message: "Five sign-in emails were already sent to this client in the last hour. Try again later.",
+  }),
+  no_active_client: () => ({ status: 409, message: "Only active clients can sign in to the portal." }),
+};
+
+/** Staff "Send portal link": email the sign-in link and code to one client. Staff see why a send failed. */
+export async function invitePortalClient(req, res, next) {
+  try {
+    const clientId = Number(req.body?.clientId);
+    if (!Number.isInteger(clientId) || clientId <= 0) {
+      return res.status(400).json({ message: "clientId is required" });
+    }
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      select: { id: true, type: true, isArchived: true, email: true },
+    });
+    if (!client) return res.status(404).json({ message: "Client not found" });
+    if (client.type !== "CLIENT" || client.isArchived) {
+      return res.status(409).json({ message: "Only active clients can sign in to the portal." });
+    }
+    if (!client.email?.trim()) {
+      return res.status(409).json({ message: "This client has no email address. Add one first." });
+    }
+
+    const result = await requestClientLogin({
+      db: prisma,
+      email: client.email,
+      portalUrl: clientPortalUrl(),
+      sendEmail: sendLoginEmail,
+    });
+    if (!isProd) logDevLoginResult(client.email, result);
+    if (!result.sent) {
+      const refusal = (INVITE_REFUSALS[result.reason] ?? INVITE_REFUSALS.no_active_client)(result);
+      return res.status(refusal.status).json({ message: refusal.message });
+    }
+    res.status(200).json({ message: `Sign-in link sent to ${client.email.trim()}.` });
+  } catch (error) {
+    next(error);
+  }
+}

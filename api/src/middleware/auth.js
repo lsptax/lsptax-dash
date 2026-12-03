@@ -1,5 +1,6 @@
 import "../utils/loadEnv.js";
 import jwt from "jsonwebtoken";
+import { runWithAuditActor, staffAuditActor } from "../utils/auditContext.js";
 
 export const SECRET_KEY = process.env.JWT_SECRET;
 if (!SECRET_KEY || SECRET_KEY.length < 32) {
@@ -43,8 +44,10 @@ export const protect = (req, res, next) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
     req.user = decoded;
-    next();
   } catch (error) {
-    res.status(401).json({ message: "Unauthorized" });
+    return res.status(401).json({ message: "Unauthorized" });
   }
+  // Writes made while handling this request are attributed to this staff user in the audit trail.
+  req.auditActor = staffAuditActor(req);
+  runWithAuditActor(req.auditActor, next);
 };

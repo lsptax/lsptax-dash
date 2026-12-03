@@ -457,3 +457,37 @@ model PropertyChangeRequest {
   @@index([clientId, status])
   @@index([propertyId])
 }
+
+enum AuditOperation {
+  INSERT
+  UPDATE
+  DELETE
+}
+
+/// One row per insert, update or delete on Client, Property and Invoice, written by a database trigger
+/// (migrations 20261203120000_audit_log and 20261204120000_audit_log_statement_triggers), so scripts,
+/// CSV imports and raw SQL are recorded too.
+/// UPDATE rows hold only the columns that changed; INSERT and DELETE rows hold the whole record.
+model AuditLog {
+  id            BigInt         @id @default(autoincrement())
+  tableName     String
+  recordId      Int
+  /// Owning client of the changed row, so one query returns a client's whole trail
+  clientId      Int?
+  operation     AuditOperation
+  changedFields String[]
+  oldData       Json?
+  newData       Json?
+  /// STAFF, CLIENT or SYSTEM
+  actorType     String
+  actorUserId   Int?
+  actorClientId Int?
+  /// Where the write came from: an HTTP route, a script name, a webhook, or a client change request
+  source        String?
+  createdAt     DateTime       @default(now())
+
+  @@index([tableName, recordId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([createdAt])
+}
