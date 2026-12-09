@@ -4,8 +4,8 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, FileQuestion, Pencil, Trash2, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import {
   CLIENT_PORTAL_QUERY_KEY,
   CLIENT_PORTAL_QUERY_OPTIONS,
@@ -18,7 +18,8 @@ import {
   type ClientPropertyFields,
 } from "@/api/clientPortal";
 import ClientPropertyFormDialog from "./ClientPropertyFormDialog";
-import { clientPropertyTypeLabel, dash } from "./clientPropertyDisplay";
+import { ClientHelpLine } from "./ClientSiteChrome";
+import { STATE_STYLE, clientPropertyTypeLabel, dash, propertyMetaLine, rowState } from "./clientPropertyDisplay";
 import { useClientListAction } from "./useClientListAction";
 
 type FieldName = keyof ClientPropertyFields;
@@ -47,68 +48,88 @@ function currentFields(property: ClientPropertyDetail): ClientPropertyFields {
   };
 }
 
-/** Confirm, edit, remove, and undo for one property, with the pending state spelled out. */
+/** One plain sentence on where this property stands, and whether our team has it yet. */
+function statusSentence(property: ClientPropertyDetail) {
+  const { pendingArchive, confirmation, editable, taxYear } = property;
+  if (pendingArchive) {
+    return pendingArchive.editable
+      ? `You asked us to remove this property from your ${taxYear} list. Submit your list to send it to our team.`
+      : "Your request to remove this property is with our team for review.";
+  }
+  if (confirmation) {
+    return confirmation.editable
+      ? `You’re keeping this property on your ${taxYear} list. Submit your list to send it to our team.`
+      : `You kept this property on your ${taxYear} list. Our team has it.`;
+  }
+  return editable
+    ? `Do you still own this property? Keep it on your ${taxYear} list, or remove it.`
+    : "Your list was submitted. Choose Update my list on your dashboard to make more changes.";
+}
+
+const ACTION_BUTTON = "h-11 flex-1 rounded-full px-5 sm:flex-none";
+
+/** Keep, remove, edit and undo for one property; the same choices and words as the dashboard list. */
 function PropertyActions({ property }: { property: ClientPropertyDetail }) {
   const { run, submit, busy } = useClientListAction();
   const [editing, setEditing] = useState(false);
-  const { editable, confirmation, pendingEdit, pendingArchive } = property;
+  const { editable, canEditDetails, confirmation, pendingEdit, pendingArchive } = property;
+  const state = rowState(property);
   const proposed = { ...currentFields(property), ...(pendingEdit?.fields ?? {}) };
   const undo = (requestId: number, message: string) => run(() => cancelClientRequest(requestId), message);
+  const canEdit = canEditDetails && state !== "removing" && (!pendingEdit || pendingEdit.editable);
 
-  const notes: string[] = [];
-  if (pendingArchive) notes.push(pendingArchive.editable ? "Marked for removal from your list." : "Removal sent to our team for review.");
-  if (pendingEdit) notes.push(pendingEdit.editable ? "Your edits are saved on your list." : "Your edits were sent to our team for review.");
-  if (confirmation) notes.push("Confirmed for this year.");
-  if (!editable) notes.push("Your list was submitted. Choose Update my list on your dashboard to make more changes.");
-
+  if (!editable) return null;
   return (
-    <div className="space-y-3">
-      {notes.length > 0 && (
-        <ul className="space-y-1 text-sm text-muted-foreground">
-          {notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
+    <div className="flex flex-wrap gap-2">
+      {state === "toReview" && (
+        <>
+          <Button
+            className={ACTION_BUTTON}
+            disabled={busy}
+            onClick={() => run(() => confirmClientProperty(property.id), "Property kept on your list")}
+          >
+            <Check className="mr-1.5 h-4 w-4" aria-hidden />
+            Keep
+          </Button>
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            disabled={busy}
+            onClick={() => run(() => archiveClientProperty(property.id), "Property marked for removal")}
+          >
+            <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+            Remove
+          </Button>
+        </>
       )}
-      {editable && (
-        <div className="flex flex-wrap gap-2">
-          {!confirmation && !pendingArchive && (
-            <Button size="sm" disabled={busy} onClick={() => run(() => confirmClientProperty(property.id), "Property confirmed for this year")}>
-              <Check className="mr-1.5 h-4 w-4" aria-hidden />
-              Confirm for this year
-            </Button>
-          )}
-          {!pendingArchive && (!pendingEdit || pendingEdit.editable) && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>
-              <Pencil className="mr-1.5 h-4 w-4" aria-hidden />
-              Edit details
-            </Button>
-          )}
-          {!pendingArchive && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => archiveClientProperty(property.id), "Property marked for removal")}>
-              <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
-              Remove from my list
-            </Button>
-          )}
-          {pendingArchive?.editable && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => undo(pendingArchive.requestId, "Property kept on your list")}>
-              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
-              Keep this property
-            </Button>
-          )}
-          {pendingEdit?.editable && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => undo(pendingEdit.requestId, "Edits undone")}>
-              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
-              Undo my edits
-            </Button>
-          )}
-          {confirmation?.editable && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => undo(confirmation.requestId, "Confirmation undone")}>
-              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
-              Undo confirm
-            </Button>
-          )}
-        </div>
+      {pendingArchive?.editable && (
+        <Button
+          variant="outline"
+          className={ACTION_BUTTON}
+          disabled={busy}
+          onClick={() => undo(pendingArchive.requestId, "Property kept on your list")}
+        >
+          <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+          Keep it
+        </Button>
+      )}
+      {confirmation?.editable && (
+        <Button variant="ghost" className={ACTION_BUTTON} disabled={busy} onClick={() => undo(confirmation.requestId, "Undone")}>
+          <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+          Undo
+        </Button>
+      )}
+      {canEdit && (
+        <Button variant="ghost" className={ACTION_BUTTON} disabled={busy} onClick={() => setEditing(true)}>
+          <Pencil className="mr-1.5 h-4 w-4" aria-hidden />
+          Edit details
+        </Button>
+      )}
+      {pendingEdit?.editable && (
+        <Button variant="ghost" className={ACTION_BUTTON} disabled={busy} onClick={() => undo(pendingEdit.requestId, "Edits undone")}>
+          <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+          Undo edits
+        </Button>
       )}
       <ClientPropertyFormDialog
         open={editing}
@@ -142,7 +163,7 @@ function BackLink() {
 
 export default function ClientPropertyPage() {
   const { id = "" } = useParams();
-  const { data: property, isLoading, isError } = useQuery({
+  const { data: property, isLoading, isError, refetch } = useQuery({
     queryKey: [...CLIENT_PORTAL_QUERY_KEY, "property", id],
     queryFn: () => getClientProperty(id),
     ...CLIENT_PORTAL_QUERY_OPTIONS,
@@ -150,21 +171,25 @@ export default function ClientPropertyPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="mx-auto max-w-3xl space-y-5">
         <BackLink />
-        <Skeleton className="h-8 w-3/4" />
-        <Skeleton className="h-48 w-full rounded-lg" />
+        <Skeleton className="h-52 w-full rounded-2xl" />
+        <Skeleton className="h-48 w-full rounded-2xl" />
       </div>
     );
   }
 
   if (isError) {
     return (
-      <div className="space-y-6">
+      <div className="mx-auto max-w-3xl space-y-5">
         <BackLink />
-        <p className="text-sm text-destructive" role="alert">
-          We couldn’t load this property. Please refresh the page.
-        </p>
+        <div className="space-y-3 rounded-2xl border border-border bg-card p-5" role="alert">
+          <p className="text-sm text-destructive">We couldn’t load this property.</p>
+          <Button variant="outline" className="rounded-full" onClick={() => refetch()}>
+            Try again
+          </Button>
+          <ClientHelpLine className="text-sm text-muted-foreground" />
+        </div>
       </div>
     );
   }
@@ -177,7 +202,7 @@ export default function ClientPropertyPage() {
         <p className="mb-6 max-w-sm text-sm text-muted-foreground">
           This property isn’t on your account, or the link is out of date.
         </p>
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" className="rounded-full">
           <Link to="/client">Back to your properties</Link>
         </Button>
       </div>
@@ -185,50 +210,70 @@ export default function ClientPropertyPage() {
   }
 
   const edits = property.pendingEdit?.fields ?? {};
-  const badge = property.pendingArchive ? "Removing" : property.confirmation ? "Confirmed" : "Existing";
+  const state = rowState(property);
+  const style = STATE_STYLE[state];
+  const shown = { ...currentFields(property), ...edits };
+  const meta = propertyMetaLine(shown);
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <BackLink />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight">
-          {dash(property.propertyAddress)}
-        </h1>
-        <div className="flex gap-1.5">
-          <Badge variant={badge === "Removing" ? "outline" : "secondary"}>{badge}</Badge>
-          {property.pendingEdit && <Badge>Edited</Badge>}
+
+      <section className={cn("rounded-2xl border border-l-4 border-border bg-card p-5 sm:p-7", style.rail)}>
+        <div className="flex flex-wrap items-center gap-2">
+          {style.chip && (
+            <Badge variant="secondary" className={style.chip.className}>
+              {style.chip.label}
+            </Badge>
+          )}
+          {property.pendingEdit && <Badge variant="outline">Edited</Badge>}
         </div>
-      </div>
-      <Card className="border-border shadow-none">
-        <CardContent className="p-0">
-          <dl className="divide-y divide-border">
-            {FIELD_ROWS.map(([field, label]) => {
-              const changed = Object.prototype.hasOwnProperty.call(edits, field);
-              return (
-                <div key={field} className="grid gap-1 px-5 py-4 sm:grid-cols-3 sm:gap-4">
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
-                  <dd className="break-words text-sm font-medium text-foreground sm:col-span-2">
-                    {changed ? (
-                      <>
-                        {display(field, edits[field] ?? null)}
-                        <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                          Now on file: {display(field, property[field])}
-                        </span>
-                      </>
-                    ) : (
-                      display(field, property[field])
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        </CardContent>
-      </Card>
-      <PropertyActions property={property} />
-      <p className="text-sm text-muted-foreground">
-        Your protest status for this property will show here as your case moves forward.
-      </p>
+        <h1 className="mt-2 break-words font-serif text-2xl font-semibold tracking-tight text-site-navy sm:text-3xl">
+          {dash(shown.propertyAddress)}
+        </h1>
+        {meta && <p className="mt-1 break-words text-sm text-muted-foreground">{meta}</p>}
+        <p className="mt-4 rounded-xl bg-muted px-4 py-3 text-[15px] leading-relaxed text-foreground">
+          {statusSentence(property)}
+        </p>
+        <div className="mt-4">
+          <PropertyActions property={property} />
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card">
+        <h2 className="border-b border-border px-5 py-4 text-lg font-semibold text-site-navy sm:px-7">
+          Property details
+        </h2>
+        <dl className="grid gap-x-6 sm:grid-cols-2">
+          {FIELD_ROWS.map(([field, label]) => {
+            const changed = Object.prototype.hasOwnProperty.call(edits, field);
+            return (
+              <div
+                key={field}
+                className={cn(
+                  "border-b border-border px-5 py-4 last:border-b-0 sm:px-7",
+                  field === "propertyAddress" && "sm:col-span-2"
+                )}
+              >
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</dt>
+                <dd className="mt-1 break-words text-[15px] font-medium text-foreground">
+                  {display(field, changed ? edits[field] ?? null : property[field])}
+                  {changed && (
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      Now on file: {display(field, property[field])}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      </section>
+
+      <section className="rounded-2xl border border-dashed border-border px-5 py-4 text-sm text-muted-foreground sm:px-7">
+        <p>Your protest status for this property will show here as your case moves forward.</p>
+        <ClientHelpLine className="mt-2" />
+      </section>
     </div>
   );
 }

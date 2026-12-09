@@ -1,7 +1,24 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CLIENT_PORTAL_QUERY_KEY } from "@/api/clientPortal";
 import { useToast } from "@/hooks/use-toast";
+
+// Count of list changes in flight across every component, so Submit can wait for a Keep that is still saving.
+let inFlight = 0;
+const listeners = new Set<() => void>();
+function setInFlight(delta: number) {
+  inFlight += delta;
+  listeners.forEach((listener) => listener());
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** True while any list change on the page is saving or reloading. */
+export function useAnyListActionBusy() {
+  return useSyncExternalStore(subscribe, () => inFlight > 0);
+}
 
 /**
  * Run a list change, then reload every client portal query so the list, counts and property pages agree.
@@ -19,6 +36,7 @@ export function useClientListAction() {
   async function run(action: () => Promise<unknown>, successMessage?: string) {
     if (busy) return false;
     setBusy(true);
+    setInFlight(1);
     try {
       await action();
       await refresh();
@@ -34,6 +52,7 @@ export function useClientListAction() {
       return false;
     } finally {
       setBusy(false);
+      setInFlight(-1);
     }
   }
 

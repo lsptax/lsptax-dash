@@ -460,6 +460,14 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
               </p>
             </div>
             <CountFormula counts={counts} />
+            {submission.clientNote && (
+              <blockquote className="whitespace-pre-line break-words rounded-md border-l-4 border-primary/40 bg-muted/60 px-3 py-2 text-sm">
+                <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Note from client
+                </span>
+                {submission.clientNote}
+              </blockquote>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 flex-col gap-2 sm:items-end">

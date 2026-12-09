@@ -421,6 +421,8 @@ model PropertyListSubmission {
   taxYear     Int
   status      PropertyListSubmissionStatus @default(DRAFT)
   submittedAt DateTime?
+  /// Optional message from the client to staff, written when they submit the list.
+  clientNote  String?                      @db.Text
   createdAt   DateTime                     @default(now())
   updatedAt   DateTime                     @updatedAt
 

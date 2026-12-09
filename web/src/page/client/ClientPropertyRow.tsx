@@ -1,14 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronRight, MoreHorizontal, Pencil, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Check, Pencil, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import {
   archiveClientProperty,
   cancelClientRequest,
@@ -21,11 +16,11 @@ import {
   type ClientPropertyListItem,
 } from "@/api/clientPortal";
 import ClientPropertyFormDialog from "./ClientPropertyFormDialog";
-import { clientPropertyTypeLabel, countyCityLine, dash } from "./clientPropertyDisplay";
+import { STATE_STYLE, dash, propertyMetaLine, rowState } from "./clientPropertyDisplay";
 import { useClientListAction } from "./useClientListAction";
 
 /** The property as the client will see it once a pending edit is approved. */
-export function proposedFields(item: ClientPropertyListItem): ClientPropertyFields {
+function proposedFields(item: ClientPropertyListItem): ClientPropertyFields {
   return {
     propertyAddress: item.propertyAddress,
     accountNumber: item.accountNumber,
@@ -36,58 +31,38 @@ export function proposedFields(item: ClientPropertyListItem): ClientPropertyFiel
   };
 }
 
-interface StatusBadge {
-  label: string;
-  tone: "default" | "secondary" | "outline";
-}
-
-function statusBadges(item: ClientPropertyListItem): StatusBadge[] {
-  const badges: StatusBadge[] = [];
-  if (item.pendingAdd) badges.push({ label: "New", tone: "default" });
-  else if (item.isArchived && item.pendingRestore) badges.push({ label: "Adding back", tone: "default" });
-  else if (item.isArchived) badges.push({ label: "Removed", tone: "outline" });
-  else if (item.pendingArchive) badges.push({ label: "Removing", tone: "outline" });
-  else badges.push({ label: "Existing", tone: "secondary" });
-  if (item.pendingEdit) badges.push({ label: "Edited", tone: "default" });
-  if (item.confirmation) badges.push({ label: "Confirmed", tone: "secondary" });
-  return badges;
-}
-
-function pendingChanges(item: ClientPropertyListItem): ClientChangeRequest[] {
-  return [item.pendingAdd, item.pendingEdit, item.pendingArchive, item.pendingRestore, item.confirmation].filter(
-    (change): change is ClientChangeRequest => change !== null
-  );
-}
-
-const UNDO_LABEL: Record<ClientChangeRequest["action"], string> = {
-  ADD: "Remove this new property",
-  UPDATE: "Undo my edits",
-  ARCHIVE: "Keep this property",
-  RESTORE: "Undo adding back",
-  CONFIRM: "Undo confirm",
-};
+const ROW_BUTTON = "h-10 rounded-full px-4";
 
 interface Props {
   item: ClientPropertyListItem;
   /** False after the list is submitted; rows then show status only. */
   editable: boolean;
+  /** False hides Edit on existing properties. A new property's own details stay editable. */
+  canEditDetails: boolean;
 }
 
-export default function ClientPropertyRow({ item, editable }: Props) {
+export default function ClientPropertyRow({ item, editable, canEditDetails }: Props) {
   const { run, submit, busy } = useClientListAction();
   const [editing, setEditing] = useState(false);
 
   const id = item.id;
   const fields = proposedFields(item);
-  const changes = pendingChanges(item);
-  const undoable = changes.filter((change) => change.editable);
-  const waitingForReview = changes.some((change) => !change.editable);
-  const isActive = !item.isArchived && !item.pendingArchive;
-  const canConfirm = editable && id !== null && isActive && !item.pendingAdd && !item.confirmation;
-  const canEdit = editable && isActive && (item.pendingAdd ? item.pendingAdd.editable : !item.pendingEdit || item.pendingEdit.editable);
-  const canRemove = editable && id !== null && isActive && !item.pendingAdd;
-  const canRestore = editable && id !== null && item.isArchived && !item.pendingRestore;
-  const hasMenu = canEdit || canRemove || canRestore || (editable && undoable.length > 0);
+  const state = rowState(item);
+  const style = STATE_STYLE[state];
+  const waitingForReview = [item.pendingAdd, item.pendingEdit, item.pendingArchive, item.pendingRestore, item.confirmation]
+    .filter((change): change is ClientChangeRequest => change !== null)
+    .some((change) => !change.editable);
+  const onDraft = (change: ClientChangeRequest | null): change is ClientChangeRequest =>
+    editable && change !== null && change.editable;
+  const canEdit =
+    editable &&
+    (state === "new"
+      ? item.pendingAdd!.editable
+      : canEditDetails &&
+        (state === "toReview" || state === "confirmed") &&
+        (!item.pendingEdit || item.pendingEdit.editable));
+  const undo = (change: ClientChangeRequest, message: string) =>
+    run(() => cancelClientRequest(change.requestId), message);
 
   async function saveEdit(next: ClientPropertyFields) {
     if (item.pendingAdd) {
@@ -100,96 +75,140 @@ export default function ClientPropertyRow({ item, editable }: Props) {
     }
   }
 
-  const address = (
-    <>
-      <p className="break-words font-medium text-foreground">{dash(fields.propertyAddress)}</p>
-      <p className="mt-0.5 break-words text-sm text-muted-foreground">
-        {clientPropertyTypeLabel(fields.propertyType)} · {countyCityLine(fields.cadCounty, fields.cadCity)} · Account{" "}
-        {dash(fields.accountNumber)}
-      </p>
-    </>
-  );
+  const meta = propertyMetaLine(fields);
+  const address = dash(fields.propertyAddress);
 
   return (
-    <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        {id !== null && !item.isArchived ? (
-          <Link
-            to={`/client/properties/${id}`}
-            className="group block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="flex items-start gap-1">
-              <span className="min-w-0 flex-1">{address}</span>
-              <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden />
-            </span>
-          </Link>
-        ) : (
-          address
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {statusBadges(item).map((badge) => (
-            <Badge key={badge.label} variant={badge.tone}>
-              {badge.label}
+    <li
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-3 rounded-xl border border-l-4 border-border bg-card px-4 py-3.5 sm:flex-nowrap sm:gap-4 sm:px-5 sm:py-4",
+        style.rail
+      )}
+    >
+      <div className="min-w-0 flex-1 basis-48">
+        <div className="flex flex-wrap items-center gap-2">
+          {id !== null && !item.isArchived ? (
+            <Link
+              to={`/client/properties/${id}`}
+              className="break-words text-base font-semibold text-site-navy underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {address}
+            </Link>
+          ) : (
+            <span className="break-words text-base font-semibold text-site-navy">{address}</span>
+          )}
+          {style.chip && (
+            <Badge variant="secondary" className={style.chip.className}>
+              {style.chip.label}
             </Badge>
-          ))}
-          {waitingForReview && <span className="text-xs text-muted-foreground">Waiting for our team to review</span>}
+          )}
+          {item.pendingEdit && <Badge variant="outline">Edited</Badge>}
         </div>
+        {meta && <p className="mt-1 break-words text-sm text-muted-foreground">{meta}</p>}
+        {waitingForReview && <p className="mt-1 text-xs text-muted-foreground">Waiting for our team to review</p>}
       </div>
 
-      {(canConfirm || hasMenu) && (
-        <div className="flex shrink-0 items-center gap-2">
-          {canConfirm && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => run(() => confirmClientProperty(id!), "Property confirmed for this year")}
-            >
-              <Check className="mr-1.5 h-4 w-4" aria-hidden />
-              Confirm
+      {editable && (
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2",
+            state === "toReview" && "basis-full sm:basis-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+          )}
+        >
+          {state === "toReview" && id !== null && (
+            <>
+              <Button
+                className={ROW_BUTTON}
+                disabled={busy}
+                aria-label={`Keep ${address}`}
+                onClick={() => run(() => confirmClientProperty(id), "Property kept on your list")}
+              >
+                <Check className="mr-1.5 h-4 w-4" aria-hidden />
+                Keep
+              </Button>
+              <Button
+                variant="outline"
+                className={ROW_BUTTON}
+                disabled={busy}
+                aria-label={`Remove ${address}`}
+                onClick={() => run(() => archiveClientProperty(id), "Property marked for removal")}
+              >
+                <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+                Remove
+              </Button>
+            </>
+          )}
+          {canEdit && (
+            <Button variant="ghost" className={ROW_BUTTON} disabled={busy} onClick={() => setEditing(true)}>
+              <Pencil className="mr-1.5 h-4 w-4" aria-hidden />
+              Edit
             </Button>
           )}
-          {hasMenu && (
-            // Not modal: a modal menu that opens the edit dialog leaves the page unclickable after it closes.
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="ghost" disabled={busy} aria-label={`More actions for ${dash(fields.propertyAddress)}`}>
-                  <MoreHorizontal className="h-4 w-4" aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {canEdit && (
-                  <DropdownMenuItem onSelect={() => setEditing(true)}>
-                    <Pencil className="mr-2 h-4 w-4" aria-hidden />
-                    Edit details
-                  </DropdownMenuItem>
-                )}
-                {canRemove && (
-                  <DropdownMenuItem
-                    onSelect={() => run(() => archiveClientProperty(id!), "Property marked for removal")}
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" aria-hidden />
-                    Remove from my list
-                  </DropdownMenuItem>
-                )}
-                {canRestore && (
-                  <DropdownMenuItem onSelect={() => run(() => restoreClientProperty(id!), "Property added back")}>
-                    <RotateCcw className="mr-2 h-4 w-4" aria-hidden />
-                    Add back to my list
-                  </DropdownMenuItem>
-                )}
-                {editable &&
-                  undoable.map((change) => (
-                    <DropdownMenuItem
-                      key={change.requestId}
-                      onSelect={() => run(() => cancelClientRequest(change.requestId), "Change undone")}
-                    >
-                      <Undo2 className="mr-2 h-4 w-4" aria-hidden />
-                      {UNDO_LABEL[change.action]}
-                    </DropdownMenuItem>
-                  ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {state === "confirmed" && onDraft(item.confirmation) && (
+            <Button
+              variant="ghost"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => undo(item.confirmation!, "Undone")}
+            >
+              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Undo
+            </Button>
+          )}
+          {state === "new" && onDraft(item.pendingAdd) && (
+            <Button
+              variant="ghost"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => undo(item.pendingAdd!, "New property removed")}
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Remove
+            </Button>
+          )}
+          {state === "removing" && onDraft(item.pendingArchive) && (
+            <Button
+              variant="outline"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => undo(item.pendingArchive!, "Property kept on your list")}
+            >
+              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Keep it
+            </Button>
+          )}
+          {state === "removed" && id !== null && (
+            <Button
+              variant="outline"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => run(() => restoreClientProperty(id), "Property added back")}
+            >
+              <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden />
+              Add back
+            </Button>
+          )}
+          {state === "addingBack" && onDraft(item.pendingRestore) && (
+            <Button
+              variant="ghost"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => undo(item.pendingRestore!, "Undone")}
+            >
+              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Undo
+            </Button>
+          )}
+          {onDraft(item.pendingEdit) && (
+            <Button
+              variant="ghost"
+              className={ROW_BUTTON}
+              disabled={busy}
+              onClick={() => undo(item.pendingEdit!, "Edits undone")}
+            >
+              <Undo2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Undo edits
+            </Button>
           )}
         </div>
       )}

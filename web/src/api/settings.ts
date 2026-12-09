@@ -17,6 +17,9 @@ export type InfraSettings = {
     allowMultipleClientContractSends: boolean;
     allowMultipleAoaSends: boolean;
   };
+  clientPortal: {
+    allowPropertyEdits: boolean;
+  };
 };
 
 async function readJson<T>(res: Response, fallback: string): Promise<T> {

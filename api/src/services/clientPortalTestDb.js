@@ -30,7 +30,13 @@ function matchesWhere(row, where = {}) {
   return true;
 }
 
-export function createClientPortalTestDb({ clients = [], properties = [], submissions = [], requests = [] } = {}) {
+export function createClientPortalTestDb({
+  clients = [],
+  properties = [],
+  submissions = [],
+  requests = [],
+  settings = [],
+} = {}) {
   const codes = [];
   const sentEmails = [];
   let nextCodeId = 1;
@@ -83,12 +89,22 @@ export function createClientPortalTestDb({ clients = [], properties = [], submis
         return row ? pickSelected(row, select) : null;
       },
     },
+    appSetting: {
+      findUnique: async ({ where, select }) => {
+        const row = settings.find((r) => r.key === where.key);
+        return row ? pickSelected(row, select) : null;
+      },
+    },
     propertyChangeRequest: {
       findMany: async ({ where, select }) =>
         requests
           .filter((r) => matchesWhere(r, where))
           .sort((a, b) => a.id - b.id)
           .map((r) => pickSelected(r, select)),
+      findFirst: async ({ where, select }) => {
+        const row = requests.filter((r) => matchesWhere(r, where)).sort((a, b) => a.id - b.id)[0];
+        return row ? pickSelected(row, select) : null;
+      },
     },
     portalLoginCode: {
       count: async ({ where }) => codes.filter((r) => matchesWhere(r, where)).length,

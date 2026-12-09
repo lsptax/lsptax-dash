@@ -22,6 +22,31 @@ const THIS_YEAR_REQUEST = Object.freeze({ submission: THIS_YEAR });
 /** First key of the Postgres advisory lock taken per client around every list write. */
 const CLIENT_LIST_LOCK_NAMESPACE = 7302;
 
+/**
+ * Owner setting (Settings → Client portal). Off by default: clients add and remove properties but cannot
+ * edit an existing property's details. Read from the database on each request so every API machine agrees;
+ * process.env is skipped because it keeps the value from startup. No row means off.
+ */
+export const PROPERTY_EDITS_SETTING = "CLIENT_PORTAL_ALLOW_PROPERTY_EDITS";
+
+export async function propertyEditsEnabled(db) {
+  const row = await db.appSetting.findUnique({ where: { key: PROPERTY_EDITS_SETTING }, select: { value: true } });
+  return row?.value === "1";
+}
+
+/** Longest note a client can send with their list; enough for a few paragraphs. */
+export const CLIENT_NOTE_MAX_LENGTH = 2000;
+
+function normalizeClientNote(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") throw httpError(400, "Your note must be text.");
+  const note = raw.trim();
+  if (note.length > CLIENT_NOTE_MAX_LENGTH) {
+    throw httpError(400, `Please keep your note under ${CLIENT_NOTE_MAX_LENGTH} characters.`);
+  }
+  return note || null;
+}
+
 export const SUBMITTED_MESSAGE =
   "We received your property list. Our team will review it and update your account.";
 
@@ -57,7 +82,7 @@ function requestView(request, draftId) {
 }
 
 async function loadListState(db, clientId) {
-  const [properties, submissions, pending] = await Promise.all([
+  const [properties, submissions, pending, approvedConfirms] = await Promise.all([
     db.property.findMany({
       where: { clientId },
       select: { ...clientPropertySelect(), isArchived: true },
@@ -73,10 +98,16 @@ async function loadListState(db, clientId) {
       select: REQUEST_SELECT,
       orderBy: { id: "asc" },
     }),
+    // A keep staff already approved still counts as kept for the year, after the client reopens their list.
+    db.propertyChangeRequest.findMany({
+      where: { clientId, status: "APPROVED", action: "CONFIRM", ...THIS_YEAR_REQUEST },
+      select: REQUEST_SELECT,
+      orderBy: { id: "asc" },
+    }),
   ]);
   const draft = submissions.find((s) => s.status === "DRAFT") ?? null;
   const lastSubmitted = submissions.find((s) => s.status === "SUBMITTED") ?? null;
-  return { properties, draft, lastSubmitted, pending };
+  return { properties, draft, lastSubmitted, pending, approvedConfirms };
 }
 
 function emptyPending() {
@@ -94,9 +125,12 @@ const PENDING_KEY = {
  * The intended list: active properties, plus pending adds, minus pending archives, plus pending restores.
  * Property rows are unchanged until staff approve, so this overlays pending requests on them.
  */
-function buildIntendedList({ properties, draft, pending }) {
+function buildIntendedList({ properties, draft, pending, approvedConfirms = [] }) {
   const draftId = draft?.id ?? null;
   const pendingByProperty = new Map();
+  for (const request of approvedConfirms) {
+    pendingByProperty.set(request.propertyId, { confirmation: requestView(request, draftId) });
+  }
   const adds = [];
   for (const request of pending) {
     if (request.action === "ADD") {
@@ -154,7 +188,10 @@ function draftSummary(state) {
  * draft with "Update my list"; a client who has never submitted can edit straight away.
  */
 export async function listClientProperties(db, scope) {
-  const state = await loadListState(db, scope.clientId);
+  const [state, canEditDetails] = await Promise.all([
+    loadListState(db, scope.clientId),
+    propertyEditsEnabled(db),
+  ]);
   const { list, archived } = buildIntendedList(state);
   const awaitingReview = state.pending.filter((r) => !state.draft || r.submissionId !== state.draft.id);
 
@@ -164,6 +201,7 @@ export async function listClientProperties(db, scope) {
     properties: list,
     archived,
     editable: Boolean(state.draft) || !state.lastSubmitted,
+    canEditDetails,
     lastSubmittedAt: state.lastSubmitted?.submittedAt ?? null,
     awaitingReviewCount: awaitingReview.length,
     draft: draftSummary(state),
@@ -182,7 +220,7 @@ export async function getClientProperty(db, scope, rawId) {
   });
   scope.assertOwns(row);
 
-  const [draft, lastSubmitted, pending] = await Promise.all([
+  const [draft, lastSubmitted, pending, approvedConfirm, canEditDetails] = await Promise.all([
     db.propertyListSubmission.findFirst({
       where: { clientId: scope.clientId, status: "DRAFT", ...THIS_YEAR },
       select: { id: true },
@@ -196,12 +234,20 @@ export async function getClientProperty(db, scope, rawId) {
       select: REQUEST_SELECT,
       orderBy: { id: "asc" },
     }),
+    db.propertyChangeRequest.findFirst({
+      where: scope.where({ propertyId: id, status: "APPROVED", action: "CONFIRM", ...THIS_YEAR_REQUEST }),
+      select: REQUEST_SELECT,
+    }),
+    propertyEditsEnabled(db),
   ]);
   const property = { ...pickClientProperty(row), ...emptyPending() };
+  if (approvedConfirm) property.confirmation = requestView(approvedConfirm, draft?.id ?? null);
   for (const request of pending) {
     property[PENDING_KEY[request.action]] = requestView(request, draft?.id ?? null);
   }
   property.editable = Boolean(draft) || !lastSubmitted;
+  property.canEditDetails = canEditDetails;
+  property.taxYear = CLIENT_PORTAL_TAX_YEAR;
   return property;
 }
 
@@ -286,9 +332,12 @@ export async function addClientProperty(db, scope, body) {
  * UPDATE: proposed corrections to an existing property. `before` holds the allowlisted fields as they
  * are now and `payload` only the fields that differ, so approval never overwrites a field the client
  * did not touch. Editing again on the same draft replaces the pending edit; editing back to the current
- * values withdraws it.
+ * values withdraws it. Refused while the owner has property edits turned off; undo still works.
  */
 export async function updateClientProperty(db, scope, rawId, body) {
+  if (!(await propertyEditsEnabled(db))) {
+    throw httpError(403, "Property details can't be edited online. Please contact us to correct them.");
+  }
   const fields = normalizeClientPropertyInput(body);
   if (Object.prototype.hasOwnProperty.call(fields, "propertyAddress") && !fields.propertyAddress) {
     throw httpError(400, "Property address is required");
@@ -385,6 +434,37 @@ export const restoreClientProperty = (db, scope, rawId) =>
 export const confirmClientProperty = (db, scope, rawId) =>
   requestPropertyAction(db, scope, rawId, "CONFIRM");
 
+/**
+ * "Confirm all": confirm every active property the client has not already confirmed or asked to remove.
+ * One lock and one draft for the lot, so a long list is a single click and a single transaction.
+ */
+export async function confirmAllClientProperties(db, scope) {
+  return withClientLock(db, scope.clientId, async (tx) => {
+    const [properties, pending] = await Promise.all([
+      tx.property.findMany({ where: { clientId: scope.clientId, isArchived: false }, select: { id: true } }),
+      tx.propertyChangeRequest.findMany({
+        where: {
+          clientId: scope.clientId,
+          OR: [
+            { status: "PENDING", action: { in: ["CONFIRM", "ARCHIVE"] } },
+            { status: "APPROVED", action: "CONFIRM" },
+          ],
+          ...THIS_YEAR_REQUEST,
+        },
+        select: { propertyId: true },
+      }),
+    ]);
+    const decided = new Set(pending.map((r) => r.propertyId));
+    const ids = properties.map((p) => p.id).filter((id) => !decided.has(id));
+    if (ids.length === 0) return { confirmed: 0 };
+    const draft = await writableDraft(tx, scope.clientId);
+    await tx.propertyChangeRequest.createMany({
+      data: ids.map((propertyId) => ({ submissionId: draft.id, clientId: scope.clientId, propertyId, action: "CONFIRM" })),
+    });
+    return { confirmed: ids.length };
+  });
+}
+
 async function findOwnedDraftRequest(tx, scope, rawId) {
   const request = await tx.propertyChangeRequest.findFirst({
     where: scope.where({ id: parseId(rawId) }),
@@ -434,8 +514,9 @@ export async function startClientDraft(db, scope) {
   });
 }
 
-/** Send the draft for review. A second submit, with no draft open, is a 409. */
-export async function submitClientDraft(db, scope, now = new Date()) {
+/** Send the draft for review, with an optional note to staff. A second submit, with no draft open, is a 409. */
+export async function submitClientDraft(db, scope, { note } = {}, now = new Date()) {
+  const clientNote = normalizeClientNote(note);
   return withClientLock(db, scope.clientId, async (tx) => {
     const draft = await findDraft(tx, scope.clientId);
     if (!draft) throw httpError(409, "There is no open list to submit.");
@@ -445,7 +526,7 @@ export async function submitClientDraft(db, scope, now = new Date()) {
     }
     const submission = await tx.propertyListSubmission.update({
       where: { id: draft.id },
-      data: { status: "SUBMITTED", submittedAt: now },
+      data: { status: "SUBMITTED", submittedAt: now, clientNote },
       select: { id: true, submittedAt: true },
     });
     return { submissionId: submission.id, submittedAt: submission.submittedAt, changes, message: SUBMITTED_MESSAGE };
@@ -462,6 +543,7 @@ export async function listClientSubmissions(db, scope) {
     select: {
       id: true,
       submittedAt: true,
+      clientNote: true,
       requests: {
         select: { ...REQUEST_SELECT, property: { select: { propertyAddress: true } } },
         orderBy: { id: "asc" },
@@ -473,6 +555,7 @@ export async function listClientSubmissions(db, scope) {
   return submissions.map((submission) => ({
     submissionId: submission.id,
     submittedAt: submission.submittedAt,
+    clientNote: submission.clientNote,
     changes: submission.requests.map((request) => ({
       ...requestView(request, null),
       propertyId: request.propertyId,

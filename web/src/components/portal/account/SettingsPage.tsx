@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Database, FileSignature, Mail, Send, Users } from "lucide-react";
+import { Building2, Database, FileSignature, Mail, Send, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { currentUserCanViewOwnerDashboard } from "@/utils/ownerRole";
 import EmailTemplatesSection from "@/components/portal/account/EmailTemplatesSection";
 import UsersSection from "@/components/portal/account/UsersSection";
 
-type SectionId = "users" | "email" | "brevo" | "supabase" | "docusign";
+type SectionId = "users" | "email" | "brevo" | "supabase" | "docusign" | "clientPortal";
 
 const SECTIONS: {
   id: SectionId;
@@ -61,6 +61,13 @@ const SECTIONS: {
     hint: "Hosts and send rules",
     icon: FileSignature,
   },
+  {
+    id: "clientPortal",
+    hash: "client-portal",
+    label: "Client portal",
+    hint: "What clients can change",
+    icon: Building2,
+  },
 ];
 
 function sectionFromHash(hash: string): SectionId {
@@ -89,6 +96,7 @@ export default function SettingsPage() {
     allowMultipleClientContractSends: true,
     allowMultipleAoaSends: true,
   });
+  const [clientPortal, setClientPortal] = useState({ allowPropertyEdits: false });
   const [saving, setSaving] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
@@ -125,6 +133,7 @@ export default function SettingsPage() {
       ),
       allowMultipleAoaSends: Boolean(data.docusign.allowMultipleAoaSends),
     });
+    setClientPortal({ allowPropertyEdits: Boolean(data.clientPortal?.allowPropertyEdits) });
   }, [settingsQuery.data]);
 
   async function saveGroup(group: keyof InfraSettings, values: object) {
@@ -360,6 +369,38 @@ export default function SettingsPage() {
                     />
                   </div>
                 </>
+              ) : settingsQuery.isPending ? (
+                <LoadingCopy />
+              ) : null}
+            </Panel>
+          ) : null}
+
+          {section === "clientPortal" ? (
+            <Panel
+              title="Client portal"
+              description="Clients can always add and remove properties. Every change still waits for staff approval."
+              footer={
+                settingsReady ? (
+                  <Button
+                    type="button"
+                    disabled={saving !== null}
+                    onClick={() => saveGroup("clientPortal", clientPortal)}
+                  >
+                    {saving === "clientPortal" ? "Saving…" : "Save client portal"}
+                  </Button>
+                ) : null
+              }
+            >
+              {settingsReady ? (
+                <div className="divide-y overflow-hidden rounded-lg border">
+                  <ToggleRow
+                    id="cp-property-edits"
+                    label="Allow clients to edit property details"
+                    description="Show Edit details on existing properties, so clients can correct an address, account number, county or type."
+                    checked={clientPortal.allowPropertyEdits}
+                    onChange={(checked) => setClientPortal({ allowPropertyEdits: checked })}
+                  />
+                </div>
               ) : settingsQuery.isPending ? (
                 <LoadingCopy />
               ) : null}

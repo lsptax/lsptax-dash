@@ -50,6 +50,8 @@ export interface ClientSubmission {
   taxYear: number;
   status: "SUBMITTED";
   submittedAt: string;
+  /** The client's optional message to staff, written when they submitted. */
+  clientNote: string | null;
   client: { id: number; clientName: string | null; clientNumber: string | null; email: string | null };
   requests: ClientChangeRequest[];
   counts: ClientSubmissionCounts;
