@@ -80,6 +80,8 @@ export interface ClientPropertyList {
   editable: boolean;
   /** Owner setting. False hides Edit details on existing properties; add and remove still work. */
   canEditDetails: boolean;
+  /** Longest note the server accepts with a submitted list. */
+  clientNoteMaxLength: number;
   lastSubmittedAt: string | null;
   awaitingReviewCount: number;
   draft: ClientDraftSummary;
@@ -252,9 +254,6 @@ export const cancelClientRequest = (requestId: number) =>
   clientWrite<{ cancelled: true }>(`/client/requests/${requestId}`, "DELETE");
 
 export const startClientDraft = () => clientWrite<{ draftId: number }>("/client/submission/draft", "POST");
-
-/** Must match CLIENT_NOTE_MAX_LENGTH in api/src/services/clientPortalService.js. */
-export const CLIENT_NOTE_MAX_LENGTH = 2000;
 
 /** Send the open list for review, with an optional note to our team. */
 export const submitClientList = (note?: string) =>

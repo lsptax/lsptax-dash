@@ -57,9 +57,12 @@ function statusSentence(property: ClientPropertyDetail) {
       : "Your request to remove this property is with our team for review.";
   }
   if (confirmation) {
-    return confirmation.editable
-      ? `You’re keeping this property on your ${taxYear} list. Submit your list to send it to our team.`
-      : `You kept this property on your ${taxYear} list. Our team has it.`;
+    if (confirmation.editable) {
+      return `You’re keeping this property on your ${taxYear} list. Submit your list to send it to our team.`;
+    }
+    return confirmation.status === "APPROVED"
+      ? `Our team approved keeping this property on your ${taxYear} list.`
+      : `You kept this property on your ${taxYear} list. Our team is reviewing it.`;
   }
   return editable
     ? `Do you still own this property? Keep it on your ${taxYear} list, or remove it.`
@@ -101,6 +104,17 @@ function PropertyActions({ property }: { property: ClientPropertyDetail }) {
             Remove
           </Button>
         </>
+      )}
+      {state === "confirmed" && (
+        <Button
+          variant="outline"
+          className={ACTION_BUTTON}
+          disabled={busy}
+          onClick={() => run(() => archiveClientProperty(property.id), "Property marked for removal")}
+        >
+          <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+          Remove
+        </Button>
       )}
       {pendingArchive?.editable && (
         <Button
