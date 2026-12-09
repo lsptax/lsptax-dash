@@ -27,6 +27,7 @@ const SUBMISSION_SELECT = {
   taxYear: true,
   status: true,
   submittedAt: true,
+  clientNote: true,
   client: { select: { id: true, clientName: true, clientNumber: true, email: true } },
   requests: {
     select: {

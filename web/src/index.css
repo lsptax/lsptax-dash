@@ -14,6 +14,18 @@ html.dark {
 html, body {
   overflow-x: hidden;
 }
+/* `hidden` turns body into a scroll container, which breaks position: sticky; `clip` does not. */
+html.client-site,
+html.client-site body {
+  overflow-x: clip;
+}
+/* Phones: toasts at the top so they never cover the portal's sticky Submit bar. */
+@media (max-width: 1023px) {
+  html.client-site [role="region"] > ol.fixed {
+    top: 0;
+    bottom: auto;
+  }
+}
 
 /*
  * Public pages ease into anchor targets. The portal scrolls its own panels
@@ -110,6 +122,41 @@ html, body {
     --chart-3: 4 72% 50%;
     --chart-4: 32 88% 46%;
     --chart-5: 232 36% 42%;
+  }
+
+  /*
+   * Client portal: the public site's navy, gold and cream (tailwind `site.*`), so shadcn components
+   * inside /client, including dialogs and menus portalled to <body>, match lsptax.com. Light only.
+   */
+  html.client-site {
+    --background: 40 39% 96%;
+    --foreground: 219 32% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 219 32% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 219 32% 15%;
+    --primary: 216 64% 15%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 40% 90%;
+    --secondary-foreground: 216 64% 15%;
+    --muted: 40 40% 92%;
+    --muted-foreground: 218 17% 35%;
+    --accent: 40 40% 90%;
+    --accent-foreground: 216 64% 15%;
+    --border: 41 28% 85%;
+    --input: 41 28% 80%;
+    --ring: 37 77% 30%;
+    --radius: 0.75rem;
+  }
+
+  html.client-site main h1,
+  html.client-site main h2,
+  html.client-site [role="dialog"] h2 {
+    font-family: "Source Serif 4", Georgia, serif;
+  }
+  /* :where() keeps this at zero specificity, so a heading's own colour class (text-white on the banner) wins. */
+  :where(html.client-site) :where(main h1, main h2, [role="dialog"] h2) {
+    color: hsl(216 64% 15%);
   }
 
   /*

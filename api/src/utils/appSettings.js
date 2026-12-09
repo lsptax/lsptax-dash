@@ -26,6 +26,12 @@ export const SETTING_FIELDS = {
     jsonKey: "allowMultipleAoaSends",
     type: "bool",
   },
+
+  CLIENT_PORTAL_ALLOW_PROPERTY_EDITS: {
+    group: "clientPortal",
+    jsonKey: "allowPropertyEdits",
+    type: "flag1",
+  },
 };
 
 const MAX_VALUE_LENGTH = 4000;
@@ -46,7 +52,7 @@ function readTypedValue(key, field) {
 }
 
 export function serializeSettings() {
-  const groups = { brevo: {}, supabase: {}, docusign: {} };
+  const groups = { brevo: {}, supabase: {}, docusign: {}, clientPortal: {} };
   for (const [key, field] of Object.entries(SETTING_FIELDS)) {
     groups[field.group][field.jsonKey] = readTypedValue(key, field);
   }

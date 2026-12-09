@@ -19,8 +19,12 @@ import {
   addClientProperty,
   archiveClientProperty,
   cancelClientRequest,
+  confirmAllClientProperties,
   confirmClientProperty,
+  getClientProperty,
   listClientProperties,
+  listClientSubmissions as listMySubmissions,
+  PROPERTY_EDITS_SETTING,
   restoreClientProperty,
   startClientDraft,
   submitClientDraft,
@@ -52,7 +56,7 @@ const asClient = (clientId, fn) =>
 
 async function reset() {
   await db.$executeRawUnsafe(
-    'TRUNCATE "AuditLog", "PropertyChangeRequest", "PropertyListSubmission", "Invoice", "Property", "Client", "User" RESTART IDENTITY CASCADE'
+    'TRUNCATE "AppSetting", "AuditLog", "PropertyChangeRequest", "PropertyListSubmission", "Invoice", "Property", "Client", "User" RESTART IDENTITY CASCADE'
   );
   const user = await db.user.create({
     data: { name: "Staff Reviewer", email: "reviewer@example.test", password: "x", type: "staff" },
@@ -75,8 +79,17 @@ async function reset() {
   }
   await db.property.create({ data: { id: 50, clientId: 2, propertyAddress: "50 Client B Rd" } });
   await db.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Property"', 'id'), 100)`);
+  // The edit flow below needs property edits on; the "turned off" test sets it back.
+  await setPropertyEdits("1");
   await db.auditLog.deleteMany();
 }
+
+const setPropertyEdits = (value) =>
+  db.appSetting.upsert({
+    where: { key: PROPERTY_EDITS_SETTING },
+    create: { key: PROPERTY_EDITS_SETTING, value },
+    update: { value },
+  });
 
 const activeCount = (clientId) => db.property.count({ where: { clientId, isArchived: false } });
 
@@ -284,6 +297,68 @@ describe("client portal flow (Postgres)", { skip }, () => {
     assert.equal(manual.source, "psql");
 
     await assert.rejects(listAuditLog(db, { table: "users" }), (err) => err.statusCode === 400);
+  });
+
+  it("refuses property edits while the owner setting is off, but still allows add, remove and undo", async () => {
+    await updateClientProperty(db, A, 2, { accountNumber: "R2-new" });
+    await setPropertyEdits("");
+
+    await assert.rejects(updateClientProperty(db, A, 1, { accountNumber: "R1-new" }), (err) => err.statusCode === 403);
+    const list = await listClientProperties(db, A);
+    assert.equal(list.canEditDetails, false);
+    assert.equal((await getClientProperty(db, A, 1)).canEditDetails, false);
+
+    await addClientProperty(db, A, { propertyAddress: "9 New Ave" });
+    await archiveClientProperty(db, A, 3);
+    const pendingEdit = list.properties.find((p) => p.id === 2).pendingEdit;
+    await cancelClientRequest(db, A, pendingEdit.requestId);
+    assert.equal((await listClientProperties(db, A)).draft.totalChanges, 2);
+  });
+
+  it("confirm all skips confirmed and removed properties, and is a no-op the second time", async () => {
+    await confirmClientProperty(db, A, 1);
+    await archiveClientProperty(db, A, 2);
+    assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 8 });
+    assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 0 });
+    const list = await listClientProperties(db, A);
+    assert.equal(list.properties.filter((p) => p.confirmation).length, 9);
+    assert.equal(list.draft.totalChanges, 10);
+    await submitClientDraft(db, A);
+    // Nothing left to confirm, so no draft is needed and the submitted list is not reopened.
+    assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 0 });
+    assert.equal((await listClientProperties(db, A)).editable, false);
+  });
+
+  it("keeps the client's note to staff with the submitted list, trimmed, and refuses one that is too long", async () => {
+    await confirmClientProperty(db, A, 1);
+    await assert.rejects(
+      submitClientDraft(db, A, { note: "x".repeat(2001) }),
+      (err) => err.statusCode === 400
+    );
+    await submitClientDraft(db, A, { note: "  Sold 4 Main St in March.  " });
+    const [mine] = await listMySubmissions(db, A);
+    assert.equal(mine.clientNote, "Sold 4 Main St in March.");
+    const [staffView] = (await listClientSubmissions(db)).filter((s) => s.clientId === 1);
+    assert.equal(staffView.clientNote, "Sold 4 Main St in March.");
+
+    await startClientDraft(db, A);
+    await confirmClientProperty(db, A, 2);
+    await submitClientDraft(db, A, { note: "   " });
+    assert.equal((await listMySubmissions(db, A))[0].clientNote, null);
+  });
+
+  it("still shows a keep as kept after staff approve it and the client reopens the list", async () => {
+    await confirmClientProperty(db, A, 1);
+    const { submissionId } = await submitClientDraft(db, A);
+    await asStaff(() => approveClientSubmission(db, { submissionId, userId: staffId }));
+    await startClientDraft(db, A);
+
+    const list = await listClientProperties(db, A);
+    const one = list.properties.find((p) => p.id === 1);
+    assert.equal(one.confirmation?.status, "APPROVED");
+    assert.equal(one.confirmation?.editable, false);
+    assert.equal((await getClientProperty(db, A, 1)).confirmation?.status, "APPROVED");
+    assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 9 });
   });
 
   it("refuses a blank address on an edit", async () => {

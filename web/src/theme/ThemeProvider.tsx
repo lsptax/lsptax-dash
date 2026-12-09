@@ -46,11 +46,18 @@ export function applyThemeClass(theme: Theme) {
 export function isLightOnlyPath(pathname?: string) {
   if (!pathname) return false;
   const path = pathname.replace(/\/+$/, "") || "/";
-  return path === "/" || path === "/privacy" || path === "/terms";
+  return path === "/" || path === "/privacy" || path === "/terms" || isClientPortalPath(path);
+}
+
+/** The client portal wears the public site's navy and gold (`html.client-site` in index.css). */
+export function isClientPortalPath(pathname?: string) {
+  if (!pathname) return false;
+  return pathname === "/client" || pathname.startsWith("/client/");
 }
 
 export function applyThemeForPath(theme: Theme, pathname?: string) {
   applyThemeClass(isLightOnlyPath(pathname) ? "light" : theme);
+  document.documentElement.classList.toggle("client-site", isClientPortalPath(pathname));
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);

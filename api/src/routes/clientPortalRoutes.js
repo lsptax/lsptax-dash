@@ -3,6 +3,7 @@ import {
   addProperty,
   archiveProperty,
   cancelRequest,
+  confirmAllProperties,
   confirmProperty,
   getMe,
   getProperties,
@@ -22,6 +23,7 @@ const router = Router();
 router.get("/me", getMe);
 router.get("/properties", getProperties);
 router.post("/properties", addProperty);
+router.post("/properties/confirm-all", confirmAllProperties);
 router.get("/properties/:id", getProperty);
 router.patch("/properties/:id", updateProperty);
 router.post("/properties/:id/archive", archiveProperty);

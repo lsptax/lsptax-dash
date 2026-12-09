@@ -4,6 +4,7 @@ import {
   addClientProperty,
   archiveClientProperty,
   cancelClientRequest,
+  confirmAllClientProperties,
   confirmClientProperty,
   getClientProperty,
   listClientProperties,
@@ -38,9 +39,10 @@ export const updateProperty = handle((db, scope, req) =>
 );
 export const archiveProperty = handle((db, scope, req) => archiveClientProperty(db, scope, req.params.id));
 export const restoreProperty = handle((db, scope, req) => restoreClientProperty(db, scope, req.params.id));
+export const confirmAllProperties = handle((db, scope) => confirmAllClientProperties(db, scope));
 export const confirmProperty = handle((db, scope, req) => confirmClientProperty(db, scope, req.params.id));
 export const updateRequest = handle((db, scope, req) => updateClientRequest(db, scope, req.params.id, req.body));
 export const cancelRequest = handle((db, scope, req) => cancelClientRequest(db, scope, req.params.id));
 export const startDraft = handle((db, scope) => startClientDraft(db, scope));
-export const submitDraft = handle((db, scope) => submitClientDraft(db, scope));
+export const submitDraft = handle((db, scope, req) => submitClientDraft(db, scope, { note: req.body?.note }));
 export const getSubmissions = handle((db, scope) => listClientSubmissions(db, scope));

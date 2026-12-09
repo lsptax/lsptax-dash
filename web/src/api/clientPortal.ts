@@ -78,6 +78,8 @@ export interface ClientPropertyList {
   archived: ClientPropertyListItem[];
   /** False after a submit, until the client chooses Update my list. */
   editable: boolean;
+  /** Owner setting. False hides Edit details on existing properties; add and remove still work. */
+  canEditDetails: boolean;
   lastSubmittedAt: string | null;
   awaitingReviewCount: number;
   draft: ClientDraftSummary;
@@ -85,6 +87,8 @@ export interface ClientPropertyList {
 
 export interface ClientPropertyDetail extends ClientProperty, ClientPendingChanges {
   editable: boolean;
+  canEditDetails: boolean;
+  taxYear: number;
 }
 
 export interface ClientSubmissionChange extends ClientChangeRequest {
@@ -97,6 +101,8 @@ export interface ClientSubmissionChange extends ClientChangeRequest {
 export interface ClientSubmission {
   submissionId: number;
   submittedAt: string;
+  /** What the client wrote to our team when they sent this list. */
+  clientNote: string | null;
   changes: ClientSubmissionChange[];
 }
 
@@ -233,6 +239,10 @@ export const restoreClientProperty = (id: number) =>
 export const confirmClientProperty = (id: number) =>
   clientWrite<ClientChangeRequest>(`/client/properties/${id}/confirm`, "POST");
 
+/** Confirm every property not already confirmed or marked for removal. */
+export const confirmAllClientProperties = () =>
+  clientWrite<{ confirmed: number }>("/client/properties/confirm-all", "POST");
+
 /** Change a new property's details while the list is still open. */
 export const editClientRequest = (requestId: number, fields: ClientPropertyFields) =>
   clientWrite<ClientChangeRequest>(`/client/requests/${requestId}`, "PATCH", fields);
@@ -243,7 +253,12 @@ export const cancelClientRequest = (requestId: number) =>
 
 export const startClientDraft = () => clientWrite<{ draftId: number }>("/client/submission/draft", "POST");
 
-export const submitClientList = () => clientWrite<ClientSubmitResult>("/client/submission/submit", "POST");
+/** Must match CLIENT_NOTE_MAX_LENGTH in api/src/services/clientPortalService.js. */
+export const CLIENT_NOTE_MAX_LENGTH = 2000;
+
+/** Send the open list for review, with an optional note to our team. */
+export const submitClientList = (note?: string) =>
+  clientWrite<ClientSubmitResult>("/client/submission/submit", "POST", { note: note?.trim() || null });
 
 export async function getClientSubmissions(): Promise<ClientSubmission[]> {
   const response = await clientFetch("/client/submissions");
