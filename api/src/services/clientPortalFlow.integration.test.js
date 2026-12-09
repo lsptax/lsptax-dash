@@ -361,6 +361,33 @@ describe("client portal flow (Postgres)", { skip }, () => {
     assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 9 });
   });
 
+  it("an approved keep stops counting after a later approved removal and add-back, and can itself be removed", async () => {
+    const approveOpenList = async () => {
+      const { submissionId } = await submitClientDraft(db, A);
+      await asStaff(() => approveClientSubmission(db, { submissionId, userId: staffId }));
+      await startClientDraft(db, A);
+    };
+    await confirmClientProperty(db, A, 1);
+    await confirmClientProperty(db, A, 2);
+    await approveOpenList();
+    await archiveClientProperty(db, A, 1);
+    await approveOpenList();
+    await restoreClientProperty(db, A, 1);
+    await approveOpenList();
+
+    const list = await listClientProperties(db, A);
+    assert.equal(list.properties.find((p) => p.id === 1).confirmation, null);
+    assert.equal(list.properties.find((p) => p.id === 2).confirmation?.status, "APPROVED");
+    assert.equal((await getClientProperty(db, A, 1)).confirmation, null);
+
+    // Property 2's keep was approved; the client can still remove it.
+    await archiveClientProperty(db, A, 2);
+    const after = await listClientProperties(db, A);
+    assert.ok(after.archived.find((p) => p.id === 2)?.pendingArchive);
+    // 10 active again (1 was added back); only 2, now being removed, is skipped.
+    assert.deepEqual(await confirmAllClientProperties(db, A), { confirmed: 9 });
+  });
+
   it("refuses a blank address on an edit", async () => {
     await assert.rejects(updateClientProperty(db, A, 1, { propertyAddress: "  " }), (err) => err.statusCode === 400);
     assert.equal(await db.propertyChangeRequest.count(), 0);

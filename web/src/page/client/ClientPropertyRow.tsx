@@ -51,7 +51,7 @@ export default function ClientPropertyRow({ item, editable, canEditDetails }: Pr
   const style = STATE_STYLE[state];
   const waitingForReview = [item.pendingAdd, item.pendingEdit, item.pendingArchive, item.pendingRestore, item.confirmation]
     .filter((change): change is ClientChangeRequest => change !== null)
-    .some((change) => !change.editable);
+    .some((change) => change.status === "PENDING" && !change.editable);
   const onDraft = (change: ClientChangeRequest | null): change is ClientChangeRequest =>
     editable && change !== null && change.editable;
   const canEdit =
@@ -137,6 +137,18 @@ export default function ClientPropertyRow({ item, editable, canEditDetails }: Pr
                 Remove
               </Button>
             </>
+          )}
+          {state === "confirmed" && id !== null && (
+            <Button
+              variant="ghost"
+              className={ROW_BUTTON}
+              disabled={busy}
+              aria-label={`Remove ${address}`}
+              onClick={() => run(() => archiveClientProperty(id), "Property marked for removal")}
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+              Remove
+            </Button>
           )}
           {canEdit && (
             <Button variant="ghost" className={ROW_BUTTON} disabled={busy} onClick={() => setEditing(true)}>

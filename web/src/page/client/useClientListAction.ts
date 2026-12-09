@@ -58,9 +58,14 @@ export function useClientListAction() {
 
   /** For form dialogs, which show the error themselves: refresh on success and let failures throw. */
   async function submit<T>(action: () => Promise<T>, successMessage: string | ((result: T) => string)) {
-    const result = await action();
-    await refresh();
-    toast({ title: typeof successMessage === "function" ? successMessage(result) : successMessage });
+    setInFlight(1);
+    try {
+      const result = await action();
+      await refresh();
+      toast({ title: typeof successMessage === "function" ? successMessage(result) : successMessage });
+    } finally {
+      setInFlight(-1);
+    }
   }
 
   return { run, submit, busy };

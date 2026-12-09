@@ -19,7 +19,6 @@ import { SITE_CONTACT } from "@/components/landing/content";
 import {
   CLIENT_PORTAL_QUERY_KEY,
   CLIENT_PORTAL_QUERY_OPTIONS,
-  CLIENT_NOTE_MAX_LENGTH,
   addClientProperty,
   confirmAllClientProperties,
   getClientMe,
@@ -133,6 +132,7 @@ function SubmitDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { run, busy } = useClientListAction();
+  const { toast } = useToast();
   const [note, setNote] = useState("");
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -158,7 +158,7 @@ function SubmitDialog({
           <textarea
             id="client-note"
             rows={4}
-            maxLength={CLIENT_NOTE_MAX_LENGTH}
+            maxLength={data.clientNoteMaxLength}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Anything we should know, such as a new mailing address or a question."
@@ -176,10 +176,11 @@ function SubmitDialog({
             disabled={busy}
             onClick={(event) => {
               event.preventDefault();
-              run(() => submitClientList(note), "Property list submitted").then((ok) => {
-                if (!ok) return;
-                setNote("");
+              run(async () => {
+                const result = await submitClientList(note);
                 onOpenChange(false);
+                setNote("");
+                toast({ title: "Property list submitted", description: result.message });
               });
             }}
           >
@@ -437,12 +438,8 @@ export default function ClientDashboardPage() {
         )}
       </div>
 
-      {data?.editable && (
-        <>
-          <MobileSubmitBar data={data} counts={counts!} onSubmit={() => setSubmitOpen(true)} />
-          <SubmitDialog data={data} open={submitOpen} onOpenChange={setSubmitOpen} />
-        </>
-      )}
+      {data?.editable && <MobileSubmitBar data={data} counts={counts!} onSubmit={() => setSubmitOpen(true)} />}
+      {data && <SubmitDialog data={data} open={submitOpen} onOpenChange={setSubmitOpen} />}
 
       <ClientPropertyFormDialog
         open={adding}

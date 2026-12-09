@@ -42,7 +42,7 @@ function normalizeClientNote(raw) {
   if (typeof raw !== "string") throw httpError(400, "Your note must be text.");
   const note = raw.trim();
   if (note.length > CLIENT_NOTE_MAX_LENGTH) {
-    throw httpError(400, `Please keep your note under ${CLIENT_NOTE_MAX_LENGTH} characters.`);
+    throw httpError(400, `Please keep your note to ${CLIENT_NOTE_MAX_LENGTH} characters or fewer.`);
   }
   return note || null;
 }
@@ -81,8 +81,38 @@ function requestView(request, draftId) {
   };
 }
 
+/**
+ * This year's requests a list view needs, in one query: everything pending, plus the approved keeps,
+ * removals and add-backs that decide whether an approved keep still stands.
+ */
+function listRequestsWhere(clientId, extra = {}) {
+  return {
+    clientId,
+    ...extra,
+    OR: [{ status: "PENDING" }, { status: "APPROVED", action: { in: ["CONFIRM", "ARCHIVE", "RESTORE"] } }],
+    ...THIS_YEAR_REQUEST,
+  };
+}
+
+const byDecision = (a, b) => (a.decidedAt ?? 0) - (b.decidedAt ?? 0) || a.id - b.id;
+
+/**
+ * Split rows from listRequestsWhere into the pending requests and the keeps staff approved that still stand.
+ * A keep stands only while it is the latest approved decision on that property this year; a later approved
+ * removal or add-back means the client decides again.
+ */
+function splitListRequests(requests) {
+  const pending = requests.filter((r) => r.status === "PENDING");
+  const latestApproved = new Map();
+  for (const r of requests.filter((r) => r.status === "APPROVED").sort(byDecision)) {
+    latestApproved.set(r.propertyId, r);
+  }
+  const approvedKeeps = [...latestApproved.values()].filter((r) => r.action === "CONFIRM");
+  return { pending, approvedKeeps };
+}
+
 async function loadListState(db, clientId) {
-  const [properties, submissions, pending, approvedConfirms] = await Promise.all([
+  const [properties, submissions, requests] = await Promise.all([
     db.property.findMany({
       where: { clientId },
       select: { ...clientPropertySelect(), isArchived: true },
@@ -94,20 +124,14 @@ async function loadListState(db, clientId) {
       orderBy: { id: "desc" },
     }),
     db.propertyChangeRequest.findMany({
-      where: { clientId, status: "PENDING", ...THIS_YEAR_REQUEST },
-      select: REQUEST_SELECT,
-      orderBy: { id: "asc" },
-    }),
-    // A keep staff already approved still counts as kept for the year, after the client reopens their list.
-    db.propertyChangeRequest.findMany({
-      where: { clientId, status: "APPROVED", action: "CONFIRM", ...THIS_YEAR_REQUEST },
+      where: listRequestsWhere(clientId),
       select: REQUEST_SELECT,
       orderBy: { id: "asc" },
     }),
   ]);
   const draft = submissions.find((s) => s.status === "DRAFT") ?? null;
   const lastSubmitted = submissions.find((s) => s.status === "SUBMITTED") ?? null;
-  return { properties, draft, lastSubmitted, pending, approvedConfirms };
+  return { properties, draft, lastSubmitted, ...splitListRequests(requests) };
 }
 
 function emptyPending() {
@@ -125,10 +149,11 @@ const PENDING_KEY = {
  * The intended list: active properties, plus pending adds, minus pending archives, plus pending restores.
  * Property rows are unchanged until staff approve, so this overlays pending requests on them.
  */
-function buildIntendedList({ properties, draft, pending, approvedConfirms = [] }) {
+function buildIntendedList({ properties, draft, pending, approvedKeeps = [] }) {
   const draftId = draft?.id ?? null;
   const pendingByProperty = new Map();
-  for (const request of approvedConfirms) {
+  // An approved keep still shows as kept after the client reopens their list; a pending request replaces it.
+  for (const request of approvedKeeps) {
     pendingByProperty.set(request.propertyId, { confirmation: requestView(request, draftId) });
   }
   const adds = [];
@@ -202,6 +227,7 @@ export async function listClientProperties(db, scope) {
     archived,
     editable: Boolean(state.draft) || !state.lastSubmitted,
     canEditDetails,
+    clientNoteMaxLength: CLIENT_NOTE_MAX_LENGTH,
     lastSubmittedAt: state.lastSubmitted?.submittedAt ?? null,
     awaitingReviewCount: awaitingReview.length,
     draft: draftSummary(state),
@@ -220,7 +246,7 @@ export async function getClientProperty(db, scope, rawId) {
   });
   scope.assertOwns(row);
 
-  const [draft, lastSubmitted, pending, approvedConfirm, canEditDetails] = await Promise.all([
+  const [draft, lastSubmitted, requests, canEditDetails] = await Promise.all([
     db.propertyListSubmission.findFirst({
       where: { clientId: scope.clientId, status: "DRAFT", ...THIS_YEAR },
       select: { id: true },
@@ -230,18 +256,15 @@ export async function getClientProperty(db, scope, rawId) {
       select: { id: true },
     }),
     db.propertyChangeRequest.findMany({
-      where: scope.where({ propertyId: id, status: "PENDING", ...THIS_YEAR_REQUEST }),
+      where: listRequestsWhere(scope.clientId, { propertyId: id }),
       select: REQUEST_SELECT,
       orderBy: { id: "asc" },
     }),
-    db.propertyChangeRequest.findFirst({
-      where: scope.where({ propertyId: id, status: "APPROVED", action: "CONFIRM", ...THIS_YEAR_REQUEST }),
-      select: REQUEST_SELECT,
-    }),
     propertyEditsEnabled(db),
   ]);
+  const { pending, approvedKeeps } = splitListRequests(requests);
   const property = { ...pickClientProperty(row), ...emptyPending() };
-  if (approvedConfirm) property.confirmation = requestView(approvedConfirm, draft?.id ?? null);
+  if (approvedKeeps[0]) property.confirmation = requestView(approvedKeeps[0], draft?.id ?? null);
   for (const request of pending) {
     property[PENDING_KEY[request.action]] = requestView(request, draft?.id ?? null);
   }
@@ -440,21 +463,15 @@ export const confirmClientProperty = (db, scope, rawId) =>
  */
 export async function confirmAllClientProperties(db, scope) {
   return withClientLock(db, scope.clientId, async (tx) => {
-    const [properties, pending] = await Promise.all([
+    const [properties, requests] = await Promise.all([
       tx.property.findMany({ where: { clientId: scope.clientId, isArchived: false }, select: { id: true } }),
-      tx.propertyChangeRequest.findMany({
-        where: {
-          clientId: scope.clientId,
-          OR: [
-            { status: "PENDING", action: { in: ["CONFIRM", "ARCHIVE"] } },
-            { status: "APPROVED", action: "CONFIRM" },
-          ],
-          ...THIS_YEAR_REQUEST,
-        },
-        select: { propertyId: true },
-      }),
+      tx.propertyChangeRequest.findMany({ where: listRequestsWhere(scope.clientId), select: REQUEST_SELECT }),
     ]);
-    const decided = new Set(pending.map((r) => r.propertyId));
+    const { pending, approvedKeeps } = splitListRequests(requests);
+    const decided = new Set([
+      ...pending.filter((r) => r.action === "CONFIRM" || r.action === "ARCHIVE").map((r) => r.propertyId),
+      ...approvedKeeps.map((r) => r.propertyId),
+    ]);
     const ids = properties.map((p) => p.id).filter((id) => !decided.has(id));
     if (ids.length === 0) return { confirmed: 0 };
     const draft = await writableDraft(tx, scope.clientId);
