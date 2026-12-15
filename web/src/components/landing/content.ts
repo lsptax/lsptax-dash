@@ -14,6 +14,13 @@ export const SITE_CONTACT = {
   addressInline: ADDRESS_LINES.join(", "),
 };
 
+/** How clients pay an invoice. Same details as the invoice email (api/src/utils/emailTemplateCatalog.js). */
+export const SITE_PAYMENT = {
+  zelle: "713-505-6806",
+  payee: "Lone Star Property Tax",
+  mailLines: ADDRESS_LINES,
+};
+
 export const SITE_NAV = [
   { label: "About", href: "/#about" },
   { label: "Why LSPT", href: "/#why" },

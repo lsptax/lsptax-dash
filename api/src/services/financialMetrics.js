@@ -25,7 +25,7 @@ function collectedPortion(invoice) {
   return roundMoney(Math.min(paid, due));
 }
 
-function balanceDue(invoice) {
+export function balanceDue(invoice) {
   return roundMoney(Math.max(0, money(invoice.invoiceAmount) - collectedPortion(invoice)));
 }
 

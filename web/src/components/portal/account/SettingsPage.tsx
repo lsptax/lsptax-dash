@@ -96,7 +96,7 @@ export default function SettingsPage() {
     allowMultipleClientContractSends: true,
     allowMultipleAoaSends: true,
   });
-  const [clientPortal, setClientPortal] = useState({ allowPropertyEdits: false });
+  const [clientPortal, setClientPortal] = useState({ allowPropertyEdits: false, allowSubmitWithDues: false });
   const [saving, setSaving] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
@@ -133,7 +133,10 @@ export default function SettingsPage() {
       ),
       allowMultipleAoaSends: Boolean(data.docusign.allowMultipleAoaSends),
     });
-    setClientPortal({ allowPropertyEdits: Boolean(data.clientPortal?.allowPropertyEdits) });
+    setClientPortal({
+      allowPropertyEdits: Boolean(data.clientPortal?.allowPropertyEdits),
+      allowSubmitWithDues: Boolean(data.clientPortal?.allowSubmitWithDues),
+    });
   }, [settingsQuery.data]);
 
   async function saveGroup(group: keyof InfraSettings, values: object) {
@@ -398,7 +401,14 @@ export default function SettingsPage() {
                     label="Allow clients to edit property details"
                     description="Show Edit details on existing properties, so clients can correct an address, account number, county or type."
                     checked={clientPortal.allowPropertyEdits}
-                    onChange={(checked) => setClientPortal({ allowPropertyEdits: checked })}
+                    onChange={(checked) => setClientPortal((prev) => ({ ...prev, allowPropertyEdits: checked }))}
+                  />
+                  <ToggleRow
+                    id="cp-submit-with-dues"
+                    label="Let clients with an unpaid balance submit their list"
+                    description="Off: a client who owes on an earlier year's sent invoice sees the balance and can build their list, but cannot submit it until the invoice is marked paid. On: they still see the balance but can submit."
+                    checked={clientPortal.allowSubmitWithDues}
+                    onChange={(checked) => setClientPortal((prev) => ({ ...prev, allowSubmitWithDues: checked }))}
                   />
                 </div>
               ) : settingsQuery.isPending ? (

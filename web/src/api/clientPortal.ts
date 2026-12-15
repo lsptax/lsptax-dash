@@ -70,6 +70,26 @@ export interface ClientDraftSummary {
   totalChanges: number;
 }
 
+/** An earlier year's sent invoice that still has a balance. */
+export interface ClientDueInvoice {
+  invoiceId: number;
+  /** As printed on the invoice: "<account number> / <year>". */
+  invoiceNumber: string;
+  year: number;
+  propertyAddress: string | null;
+  invoiceDate: string | null;
+  dueDate: string | null;
+  balance: number;
+}
+
+export interface ClientDues {
+  totalDue: number;
+  years: number[];
+  invoices: ClientDueInvoice[];
+  /** True while the client owes money and the owner has not allowed submitting anyway. */
+  blocksSubmit: boolean;
+}
+
 export interface ClientPropertyList {
   taxYear: number;
   /** Active properties, plus pending adds and restores, minus pending removals. */
@@ -85,6 +105,8 @@ export interface ClientPropertyList {
   lastSubmittedAt: string | null;
   awaitingReviewCount: number;
   draft: ClientDraftSummary;
+  /** Unpaid balance from earlier tax years. */
+  dues: ClientDues;
 }
 
 export interface ClientPropertyDetail extends ClientProperty, ClientPendingChanges {

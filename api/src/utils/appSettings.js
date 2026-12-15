@@ -32,6 +32,11 @@ export const SETTING_FIELDS = {
     jsonKey: "allowPropertyEdits",
     type: "flag1",
   },
+  CLIENT_PORTAL_ALLOW_SUBMIT_WITH_DUES: {
+    group: "clientPortal",
+    jsonKey: "allowSubmitWithDues",
+    type: "flag1",
+  },
 };
 
 const MAX_VALUE_LENGTH = 4000;

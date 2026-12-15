@@ -38,6 +38,7 @@ import {
   listClientSubmissions,
 } from "./clientChangeReviewService.js";
 import { listAuditLog } from "./auditLogService.js";
+import { ALLOW_SUBMIT_WITH_DUES_SETTING } from "./clientDuesService.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const isLocal = url && /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
@@ -313,6 +314,51 @@ describe("client portal flow (Postgres)", { skip }, () => {
     const pendingEdit = list.properties.find((p) => p.id === 2).pendingEdit;
     await cancelClientRequest(db, A, pendingEdit.requestId);
     assert.equal((await listClientProperties(db, A)).draft.totalChanges, 2);
+  });
+
+  it("blocks submit while earlier-year invoices are unpaid, and lifts once paid or the owner allows it", async () => {
+    const invoice = (propertyId, year, data) =>
+      db.invoice.create({ data: { propertyId, year, invoiceAmount: "0", ...data } });
+    // Counted: sent 2026 invoice, part paid (1000 − 400 = 600), on a property that is now archived.
+    await invoice(1, 2026, { invoiceAmount: "1000", amountPaid: "400", status: "SENT", accountNumber: "R1" });
+    await db.property.update({ where: { id: 1 }, data: { isArchived: true } });
+    // Not counted: a draft, a voided one, one marked paid, an archived row, this year's, and client B's.
+    await invoice(2, 2026, { invoiceAmount: "500", status: "DRAFT" });
+    await invoice(3, 2026, { invoiceAmount: "300", status: "VOIDED" });
+    await invoice(4, 2025, { invoiceAmount: "200", status: "PAST_DUE", isPaid: true });
+    await invoice(5, 2026, { invoiceAmount: "100", status: "SENT", isArchived: true });
+    await invoice(6, 2027, { invoiceAmount: "700", status: "SENT" });
+    await invoice(50, 2026, { invoiceAmount: "900", status: "SENT" });
+
+    const { dues } = await listClientProperties(db, A);
+    assert.equal(dues.totalDue, 600);
+    assert.deepEqual(dues.years, [2026]);
+    assert.equal(dues.blocksSubmit, true);
+    assert.deepEqual(
+      dues.invoices.map((i) => [i.invoiceNumber, i.propertyAddress, i.balance]),
+      [["R1 / 2026", "1 Main St", 600]]
+    );
+    assert.equal((await listClientProperties(db, B)).dues.totalDue, 900);
+
+    // The client can still build the list; only the submit is refused, and the draft stays open.
+    await confirmClientProperty(db, A, 7);
+    await assert.rejects(
+      submitClientDraft(db, A),
+      (err) => err.statusCode === 409 && err.details.reason === "OUTSTANDING_DUES" && err.details.totalDue === 600
+    );
+    assert.equal((await listClientProperties(db, A)).editable, true);
+
+    // Owner override: balance still shown, submit allowed.
+    await db.appSetting.create({ data: { key: ALLOW_SUBMIT_WITH_DUES_SETTING, value: "1" } });
+    const allowed = (await listClientProperties(db, A)).dues;
+    assert.equal(allowed.totalDue, 600);
+    assert.equal(allowed.blocksSubmit, false);
+    await db.appSetting.delete({ where: { key: ALLOW_SUBMIT_WITH_DUES_SETTING } });
+
+    // Staff record the payment as usual; the block lifts with no other step.
+    await db.invoice.updateMany({ where: { propertyId: 1 }, data: { amountPaid: "1000", isPaid: true, status: "PAID" } });
+    assert.equal((await listClientProperties(db, A)).dues.blocksSubmit, false);
+    await submitClientDraft(db, A);
   });
 
   it("confirm all skips confirmed and removed properties, and is a no-op the second time", async () => {

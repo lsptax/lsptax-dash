@@ -36,6 +36,7 @@ export function createClientPortalTestDb({
   submissions = [],
   requests = [],
   settings = [],
+  invoices = [],
 } = {}) {
   const codes = [];
   const sentEmails = [];
@@ -88,6 +89,21 @@ export function createClientPortalTestDb({
         const row = submissions.find((r) => matchesWhere(r, where));
         return row ? pickSelected(row, select) : null;
       },
+    },
+    // Only the shape clientDuesService uses. Each invoice fixture carries its property inline.
+    invoice: {
+      findMany: async ({ where }) =>
+        invoices
+          .filter(
+            (i) =>
+              i.isArchived === where.isArchived &&
+              i.year > where.year.gt &&
+              i.year < where.year.lt &&
+              where.status.in.includes(i.status) &&
+              i.property.clientId === where.property.clientId
+          )
+          .sort((a, b) => a.year - b.year || a.id - b.id)
+          .map((i) => ({ ...i, property: { ...i.property } })),
     },
     appSetting: {
       findUnique: async ({ where, select }) => {

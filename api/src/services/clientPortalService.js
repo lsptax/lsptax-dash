@@ -8,6 +8,7 @@ import {
 } from "../utils/clientPortalFields.js";
 import { httpError } from "../utils/httpError.js";
 import { ClientScopeError } from "../utils/clientScope.js";
+import { DUES_BLOCK_MESSAGE, loadClientDues } from "./clientDuesService.js";
 
 /**
  * The client side of the 2027 list. A client's adds, edits, archives, restores and confirms are stored as
@@ -213,9 +214,10 @@ function draftSummary(state) {
  * draft with "Update my list"; a client who has never submitted can edit straight away.
  */
 export async function listClientProperties(db, scope) {
-  const [state, canEditDetails] = await Promise.all([
+  const [state, canEditDetails, dues] = await Promise.all([
     loadListState(db, scope.clientId),
     propertyEditsEnabled(db),
+    loadClientDues(db, scope.clientId),
   ]);
   const { list, archived } = buildIntendedList(state);
   const awaitingReview = state.pending.filter((r) => !state.draft || r.submissionId !== state.draft.id);
@@ -231,6 +233,7 @@ export async function listClientProperties(db, scope) {
     lastSubmittedAt: state.lastSubmitted?.submittedAt ?? null,
     awaitingReviewCount: awaitingReview.length,
     draft: draftSummary(state),
+    dues,
   };
 }
 
@@ -531,7 +534,10 @@ export async function startClientDraft(db, scope) {
   });
 }
 
-/** Send the draft for review, with an optional note to staff. A second submit, with no draft open, is a 409. */
+/**
+ * Send the draft for review, with an optional note to staff. A second submit, with no draft open, is a 409,
+ * and so is a submit while the client owes money from earlier years (unless the owner allows it).
+ */
 export async function submitClientDraft(db, scope, { note } = {}, now = new Date()) {
   const clientNote = normalizeClientNote(note);
   return withClientLock(db, scope.clientId, async (tx) => {
@@ -541,6 +547,8 @@ export async function submitClientDraft(db, scope, { note } = {}, now = new Date
     if (changes === 0) {
       throw httpError(400, "Add, change, remove or confirm at least one property before submitting.");
     }
+    const dues = await loadClientDues(tx, scope.clientId);
+    if (dues.blocksSubmit) throw httpError(409, DUES_BLOCK_MESSAGE, { reason: "OUTSTANDING_DUES", totalDue: dues.totalDue });
     const submission = await tx.propertyListSubmission.update({
       where: { id: draft.id },
       data: { status: "SUBMITTED", submittedAt: now, clientNote },
