@@ -26,6 +26,7 @@ type FieldName = keyof ClientPropertyFields;
 
 const FIELD_ROWS: [FieldName, string][] = [
   ["propertyAddress", "Property address"],
+  ["propertyName", "Property name"],
   ["accountNumber", "Account number"],
   ["cadCounty", "County"],
   ["cadCity", "City"],
@@ -41,6 +42,7 @@ function display(field: FieldName, value: ClientPropertyFields[FieldName]) {
 function currentFields(property: ClientPropertyDetail): ClientPropertyFields {
   return {
     propertyAddress: property.propertyAddress,
+    propertyName: property.propertyName,
     accountNumber: property.accountNumber,
     cadCounty: property.cadCounty,
     cadCity: property.cadCity,

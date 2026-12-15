@@ -133,6 +133,7 @@ const NEW_PROPERTY_DEFAULTS = Object.freeze({
   mailingAddress: "",
   mailingAddressCityTxZip: "",
   propertyAddress: "",
+  propertyName: null,
   cadMailingAddress: "",
   cadCity: "",
   cadZipCode: "",

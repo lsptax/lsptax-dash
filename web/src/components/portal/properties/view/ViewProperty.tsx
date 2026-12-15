@@ -237,6 +237,7 @@ const ViewProperty = () => {
   const mailingAddress = prop?.mailingAddress ?? "";
   const mailingCityZip = prop?.mailingAddressCityTxZip ?? "";
   const propertyAddress = prop?.propertyAddress ?? "";
+  const propertyName = prop?.propertyName ?? "";
   const cadCounty = prop?.cadCounty ?? "";
   const cadMailingDisplay =
     prop?.cadMailingAddressDisplay?.full ||
@@ -395,6 +396,7 @@ const ViewProperty = () => {
               <EntityDetailRow label="Property Address:">
                 {propertyAddress || "—"}
               </EntityDetailRow>
+              <EntityDetailRow label="Property Name:">{propertyName || "—"}</EntityDetailRow>
               <EntityDetailRow label="CAD Mailing Address:">
                 {cadMailingDisplay || "—"}
               </EntityDetailRow>

@@ -316,6 +316,18 @@ describe("client portal flow (Postgres)", { skip }, () => {
     assert.equal((await listClientProperties(db, A)).draft.totalChanges, 2);
   });
 
+  it("saves a new property's name on the property once staff approve the add", async () => {
+    await addClientProperty(db, A, { propertyAddress: "77 Name Rd", propertyName: "  Main St duplex  " });
+    const { submissionId } = await submitClientDraft(db, A);
+    await asStaff(() => approveClientSubmission(db, { submissionId, userId: staffId }));
+    const created = await db.property.findFirst({ where: { clientId: 1, propertyAddress: "77 Name Rd" } });
+    assert.equal(created.propertyName, "Main St duplex");
+    await assert.rejects(
+      addClientProperty(db, A, { propertyAddress: "78 Name Rd", propertyName: "x".repeat(201) }),
+      (err) => err.statusCode === 400
+    );
+  });
+
   it("blocks submit while earlier-year invoices are unpaid, and lifts once paid or the owner allows it", async () => {
     const invoice = (propertyId, year, data) =>
       db.invoice.create({ data: { propertyId, year, invoiceAmount: "0", ...data } });

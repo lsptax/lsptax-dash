@@ -13,6 +13,7 @@ export const AUDIT_LOG_QUERY_KEY = ["audit-log"] as const;
 
 const FIELD_LABELS: Record<string, string> = {
   propertyAddress: "Property address",
+  propertyName: "Property name",
   accountNumber: "Account number",
   cadCounty: "County",
   cadCity: "City",

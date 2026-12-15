@@ -31,16 +31,18 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
 
 export const EMPTY_PROPERTY_FIELDS: ClientPropertyFields = {
   propertyAddress: null,
+  propertyName: null,
   accountNumber: null,
   cadCounty: null,
   cadCity: null,
   propertyType: null,
 };
 
-type TextField = "propertyAddress" | "accountNumber" | "cadCounty" | "cadCity";
+type TextField = "propertyAddress" | "propertyName" | "accountNumber" | "cadCounty" | "cadCity";
 
 const TEXT_FIELDS: { name: TextField; label: string; hint?: string; maxLength: number }[] = [
   { name: "propertyAddress", label: "Property address", maxLength: 300 },
+  { name: "propertyName", label: "Property name", maxLength: 200 },
   {
     name: "accountNumber",
     label: "Account number",
@@ -55,7 +57,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  /** Optional line under the title; the add dialog has none. */
+  description?: string;
   submitLabel: string;
   initial?: ClientPropertyFields;
   onSubmit: (fields: ClientPropertyFields) => Promise<void>;
@@ -104,10 +107,14 @@ export default function ClientPropertyFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+        // No description: tell Radix so it does not warn about a missing one.
+        {...(description ? {} : { "aria-describedby": undefined })}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {TEXT_FIELDS.map(({ name, label, hint, maxLength }) => (

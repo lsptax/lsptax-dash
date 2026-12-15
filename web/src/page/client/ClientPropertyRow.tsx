@@ -23,6 +23,7 @@ import { useClientListAction } from "./useClientListAction";
 function proposedFields(item: ClientPropertyListItem): ClientPropertyFields {
   return {
     propertyAddress: item.propertyAddress,
+    propertyName: item.propertyName,
     accountNumber: item.accountNumber,
     cadCounty: item.cadCounty,
     cadCity: item.cadCity,

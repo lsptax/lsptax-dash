@@ -102,6 +102,7 @@ const formSchema = z.object({
   mailingAddress: z.string().optional().default(""),
   mailingAddressCityTxZip: z.string().optional().default(""),
   propertyAddress: z.string().optional().default(""),
+  propertyName: z.string().optional().default(""),
   cadCounty: z.string().optional().default(""),
   propertyType: z.string().optional().default(""),
   consultantId: z.string().optional().default(""),
@@ -128,6 +129,7 @@ function mapPropertyDetailsToFormValues(
       details.mailingAddressCityTxZip ?? details.MAILINGADDRESSCITYTXZIP
     ),
     propertyAddress: str(details.propertyAddress),
+    propertyName: str(details.propertyName),
     cadCounty: str(details.cadCounty ?? details.CADCOUNTY),
     propertyType: str(details.propertyType),
     consultantId: details.consultantId == null ? "" : String(details.consultantId),
@@ -727,6 +729,18 @@ export default function EditProperty() {
                 <FormItem>
                   <FormLabel>Property Address</FormLabel>
                   <Input placeholder="Enter Property Address" {...field} />
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="propertyName"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Property Name</FormLabel>
+                  <Input placeholder="Enter Property Name" {...field} />
                   <FormMessage />
                 </FormItem>
               )}

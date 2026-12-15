@@ -53,6 +53,7 @@ export interface Property {
   MAILINGADDRESSCITYTXZIP?: string;
   mailingAddressCityTxZip?: string;
   propertyAddress?: string;
+  propertyName?: string | null;
   CADMailingADDRESS?: string;
   cadMailingAddress?: string;
   CADCITY?: string;

@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 
 const FIELDS: [keyof ClientChangeFields, string][] = [
   ["propertyAddress", "Address"],
+  ["propertyName", "Property name"],
   ["accountNumber", "Account number"],
   ["cadCounty", "County"],
   ["cadCity", "City"],

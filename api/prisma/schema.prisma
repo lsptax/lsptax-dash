@@ -140,6 +140,8 @@ model Property {
   mailingAddressCityTxZip String?  // old: MAILINGADDRESSCITYTXZIP
 
   propertyAddress        String?  // full address string for property
+  /// Optional name for the property (e.g. "Main St duplex"), entered by the client in the portal or by staff.
+  propertyName           String?
 
   cadMailingAddress      String?   // old: CADMailingADDRESS
   cadCity                String?   // old: CADCITY

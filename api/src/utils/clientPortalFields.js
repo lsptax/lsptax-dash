@@ -6,6 +6,7 @@ import { httpError } from "./httpError.js";
  */
 export const CLIENT_PROPERTY_FIELDS = Object.freeze([
   "propertyAddress",
+  "propertyName",
   "accountNumber",
   "cadCounty",
   "cadCity",
@@ -35,6 +36,7 @@ export const CLIENT_PROPERTY_TYPES = Object.freeze(["RESIDENTIAL", "COMMERCIAL",
 
 const FIELD_MAX_LENGTH = Object.freeze({
   propertyAddress: 300,
+  propertyName: 200,
   accountNumber: 100,
   cadCounty: 100,
   cadCity: 100,

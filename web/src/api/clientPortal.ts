@@ -24,6 +24,7 @@ export type ClientPropertyType = "RESIDENTIAL" | "COMMERCIAL" | "BPP" | "LAND" |
 export interface ClientProperty {
   id: number;
   propertyAddress: string | null;
+  propertyName: string | null;
   accountNumber: string | null;
   cadCounty: string | null;
   cadCity: string | null;

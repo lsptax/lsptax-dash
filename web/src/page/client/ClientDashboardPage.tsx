@@ -218,13 +218,11 @@ function MobileSubmitBar({
           <span className="font-semibold text-site-navy">
             {counts.reviewed} of {counts.total} reviewed
           </span>
-          <span className="block text-xs text-muted-foreground">
-            {blocked
-              ? "Pay your balance to submit"
-              : changes === 0
-                ? "Keep, remove or add a property"
-                : `${plural(changes, "change")} ready to send`}
-          </span>
+          {(blocked || changes === 0) && (
+            <span className="block text-xs text-muted-foreground">
+              {blocked ? "Pay your balance to submit" : "Keep, remove or add a property"}
+            </span>
+          )}
         </p>
         <Button className={`h-11 shrink-0 px-5 ${SUBMIT_BUTTON}`} disabled={blocked || changes === 0 || saving} onClick={onSubmit}>
           <Send className="mr-2 h-4 w-4" aria-hidden />
@@ -456,7 +454,6 @@ export default function ClientDashboardPage() {
         open={adding}
         onOpenChange={setAdding}
         title="Add a property"
-        description="Tell us about a property that’s missing from your list. Our team reviews it before adding it to your account."
         submitLabel="Add to my list"
         onSubmit={(fields) => submit(() => addClientProperty(fields), "Property added to your list")}
       />

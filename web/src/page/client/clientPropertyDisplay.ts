@@ -26,8 +26,9 @@ export function rowState(item: ClientPendingChanges & { isArchived?: boolean }):
   return "toReview";
 }
 
-/** "Residential · Katy, Harris County · Account R1", leaving out whatever is blank. */
+/** "Main St duplex · Residential · Katy, Harris County · Account R1", leaving out whatever is blank. */
 export function propertyMetaLine(fields: {
+  propertyName?: string | null;
   propertyType: ClientPropertyType;
   cadCounty: string | null;
   cadCity: string | null;
@@ -37,6 +38,7 @@ export function propertyMetaLine(fields: {
     .filter(Boolean)
     .join(", ");
   return [
+    fields.propertyName?.trim() || null,
     fields.propertyType ? clientPropertyTypeLabel(fields.propertyType) : null,
     place || null,
     fields.accountNumber?.trim() ? `Account ${fields.accountNumber.trim()}` : null,

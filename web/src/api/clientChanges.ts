@@ -12,6 +12,7 @@ export type ClientChangeStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface ClientChangeFields {
   propertyAddress?: string | null;
+  propertyName?: string | null;
   accountNumber?: string | null;
   cadCounty?: string | null;
   cadCity?: string | null;

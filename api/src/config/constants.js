@@ -31,6 +31,7 @@ export const PROPERTY_UPDATE_FIELDS = [
   "mailingAddress",
   "mailingAddressCityTxZip",
   "propertyAddress",
+  "propertyName",
   "cadMailingAddress",
   "cadCity",
   "cadZipCode",
