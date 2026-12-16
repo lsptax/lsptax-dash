@@ -87,8 +87,6 @@ export interface ClientDues {
   totalDue: number;
   years: number[];
   invoices: ClientDueInvoice[];
-  /** True while the client owes money and the owner has not allowed submitting anyway. */
-  blocksSubmit: boolean;
 }
 
 export interface ClientPropertyList {

@@ -19,7 +19,6 @@ export type InfraSettings = {
   };
   clientPortal: {
     allowPropertyEdits: boolean;
-    allowSubmitWithDues: boolean;
   };
 };
 

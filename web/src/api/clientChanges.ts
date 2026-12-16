@@ -56,6 +56,30 @@ export interface ClientSubmission {
   client: { id: number; clientName: string | null; clientNumber: string | null; email: string | null };
   requests: ClientChangeRequest[];
   counts: ClientSubmissionCounts;
+  /** Unpaid balance on the client's earlier-year invoices, or null. Approving waits until it is paid. */
+  dues: ClientSubmissionDues | null;
+}
+
+export interface ClientSubmissionDues {
+  totalDue: number;
+  years: number[];
+}
+
+/** Season overview for the Client requests page. */
+export interface ClientPortalActivity {
+  taxYear: number;
+  activeClients: number;
+  /** Clients emailed a sign-in link from the dashboard or the login page. */
+  invited: number;
+  loggedIn: number;
+  /** Saved at least one answer on this year's list. */
+  startedList: number;
+  submitted: number;
+  pendingLists: number;
+  pendingRequests: number;
+  approvedRequests: number;
+  withDues: number;
+  withDuesSubmitted: number;
 }
 
 export type AuditTable = "client" | "property" | "invoice";
@@ -113,7 +137,12 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly details: { code?: string; conflicts?: ClientChangeConflict[] } | null
+    readonly details: {
+      code?: string;
+      conflicts?: ClientChangeConflict[];
+      totalDue?: number;
+      years?: number[];
+    } | null
   ) {
     super(message);
   }
@@ -121,6 +150,9 @@ export class ApiError extends Error {
 
 /** Code on a 409 when the property changed after the client's edit; approve again with `force` to overwrite. */
 export const PROPERTY_CHANGED = "PROPERTY_CHANGED";
+
+/** Code on a 409 when the client owes money from an earlier year; approve again with `overrideDues`. */
+export const OUTSTANDING_DUES = "OUTSTANDING_DUES";
 
 async function readJson<T>(res: Response, fallback: string): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -155,11 +187,22 @@ export async function getPendingClientChangeCount(): Promise<number> {
   return data.pendingCount ?? 0;
 }
 
-export async function approveClientChange(id: number, { force = false }: { force?: boolean } = {}) {
+export async function approveClientChange(
+  id: number,
+  { force = false, overrideDues = false }: { force?: boolean; overrideDues?: boolean } = {}
+) {
   return readJson(
-    await post(`/action/client-changes/${id}/approve`, force ? { force: true } : {}),
+    await post(`/action/client-changes/${id}/approve`, {
+      ...(force ? { force: true } : {}),
+      ...(overrideDues ? { overrideDues: true } : {}),
+    }),
     "Failed to approve the change"
   );
+}
+
+export async function getClientPortalActivity(): Promise<ClientPortalActivity> {
+  const res = await authFetch(`${getApiBaseUrl()}/api/client-submissions/activity`);
+  return readJson(res, "Failed to load portal activity");
 }
 
 export async function rejectClientChange(id: number, note?: string) {
@@ -175,9 +218,12 @@ export interface ApproveAllResult {
   skipped: { requestId: number; message: string; code: string | null }[];
 }
 
-export async function approveAllClientChanges(submissionId: number): Promise<ApproveAllResult> {
+export async function approveAllClientChanges(
+  submissionId: number,
+  { overrideDues = false }: { overrideDues?: boolean } = {}
+): Promise<ApproveAllResult> {
   return readJson(
-    await post(`/action/client-submissions/${submissionId}/approve-all`),
+    await post(`/action/client-submissions/${submissionId}/approve-all`, overrideDues ? { overrideDues: true } : {}),
     "Failed to approve the list"
   );
 }

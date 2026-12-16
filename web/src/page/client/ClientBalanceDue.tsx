@@ -52,9 +52,7 @@ export function ClientBalanceCard({ dues, taxYear }: { dues: ClientDues; taxYear
             You have an unpaid balance of {money(dues.totalDue)} from {yearsLabel(dues.years)}
           </h2>
           <p className="text-sm text-amber-900">
-            {dues.blocksSubmit
-              ? `You can review your ${taxYear} properties now. You’ll be able to submit your list once this balance is paid.`
-              : `Please pay this balance. You can still submit your ${taxYear} list.`}
+            {`You can still review and submit your ${taxYear} list. We’ll process your changes once this balance is paid.`}
           </p>
         </div>
       </div>
@@ -144,9 +142,7 @@ export function ClientBalanceNotice({ dues, taxYear }: { dues: ClientDues; taxYe
           <AlertDialogTitle>You have an unpaid balance</AlertDialogTitle>
           <AlertDialogDescription>
             Our records show {money(dues.totalDue)} still due from {yearsLabel(dues.years)}.{" "}
-            {dues.blocksSubmit
-              ? `You can review your ${taxYear} properties now, and submit your list once the balance is paid.`
-              : "Please pay it when you can."}
+            {`You can still submit your ${taxYear} list; we’ll process your changes once the balance is paid.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

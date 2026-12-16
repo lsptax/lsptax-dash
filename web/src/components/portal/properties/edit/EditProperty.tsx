@@ -33,7 +33,7 @@ import {
 import { routes } from "@/routes/ROUTES";
 import { getSingleProperty } from "@/store/data";
 import { PropertyData, Invoice } from "@/types/types";
-import { PROPERTY_INVOICE_YEARS } from "../propertyInvoiceYears";
+import { PROPERTY_INVOICE_YEARS, propertyYearLabel } from "../propertyInvoiceYears";
 import {
   buildYearlyDataPayload,
   CONTINGENCY_FEE_CUSTOM_VALUE,
@@ -339,7 +339,16 @@ export default function EditProperty() {
     if (!pendingValues) return;
     setIsSubmitting(true);
     try {
-      const yearlyData = buildYearlyDataPayload(tableData as YearlyTableRow[]);
+      // A year with no invoice row yet is sent only if staff typed something into it, so saving a
+      // property does not create an empty invoice for the new season's column.
+      const savedInvoices = (property?.invoices ?? []) as Invoice[];
+      const untouched = getInitialTableData(savedInvoices);
+      const rowsToSave = tableData.filter(
+        (row, index) =>
+          savedInvoices.some((inv) => inv?.year === row.year) ||
+          JSON.stringify(row) !== JSON.stringify(untouched[index])
+      );
+      const yearlyData = buildYearlyDataPayload(rowsToSave as YearlyTableRow[]);
 
       const completeSubmission: CompleteSubmission = {
         propertyDetails: pendingValues,
@@ -939,7 +948,7 @@ export default function EditProperty() {
                     key={year}
                     className="px-6 py-3 bg-gray-50 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
                   >
-                    {year}
+                    {propertyYearLabel(year)}
                   </th>
                 ))}
               </tr>

@@ -8,7 +8,7 @@ import {
 } from "../utils/clientPortalFields.js";
 import { httpError } from "../utils/httpError.js";
 import { ClientScopeError } from "../utils/clientScope.js";
-import { DUES_BLOCK_MESSAGE, loadClientDues } from "./clientDuesService.js";
+import { loadClientDues } from "./clientDuesService.js";
 
 /**
  * The client side of the 2027 list. A client's adds, edits, archives, restores and confirms are stored as
@@ -535,8 +535,8 @@ export async function startClientDraft(db, scope) {
 }
 
 /**
- * Send the draft for review, with an optional note to staff. A second submit, with no draft open, is a 409,
- * and so is a submit while the client owes money from earlier years (unless the owner allows it).
+ * Send the draft for review, with an optional note to staff. A second submit, with no draft open, is a 409.
+ * A client who owes money from earlier years can still submit: staff see the balance and hold the approval.
  */
 export async function submitClientDraft(db, scope, { note } = {}, now = new Date()) {
   const clientNote = normalizeClientNote(note);
@@ -547,8 +547,6 @@ export async function submitClientDraft(db, scope, { note } = {}, now = new Date
     if (changes === 0) {
       throw httpError(400, "Add, change, remove or confirm at least one property before submitting.");
     }
-    const dues = await loadClientDues(tx, scope.clientId);
-    if (dues.blocksSubmit) throw httpError(409, DUES_BLOCK_MESSAGE, { reason: "OUTSTANDING_DUES", totalDue: dues.totalDue });
     const submission = await tx.propertyListSubmission.update({
       where: { id: draft.id },
       data: { status: "SUBMITTED", submittedAt: now, clientNote },

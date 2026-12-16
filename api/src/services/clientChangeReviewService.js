@@ -1,6 +1,7 @@
 import { CLIENT_PROPERTY_FIELDS, pickClientFields, sameClientFieldValue } from "../utils/clientPortalFields.js";
 import { httpError } from "../utils/httpError.js";
 import { runWithAuditSource } from "../utils/auditContext.js";
+import { OUTSTANDING_DUES, loadClientDues, loadDuesByClient } from "./clientDuesService.js";
 
 /**
  * Staff side of the client portal: the queue of submitted lists, and approve / reject per request.
@@ -76,20 +77,43 @@ function submissionCounts(requests, currentActiveCount) {
   };
 }
 
+/**
+ * Adds the counts, and `dues`: what the client still owes from earlier years ({ totalDue, years }), or null.
+ * The staff card shows a red flag when it is set.
+ */
 async function withCounts(db, submissions) {
   const clientIds = [...new Set(submissions.map((s) => s.clientId))];
-  const active = clientIds.length
-    ? await db.property.groupBy({
-        by: ["clientId"],
-        where: { clientId: { in: clientIds }, isArchived: false },
-        _count: { _all: true },
-      })
-    : [];
+  const [active, duesByClient] = await Promise.all([
+    clientIds.length
+      ? db.property.groupBy({
+          by: ["clientId"],
+          where: { clientId: { in: clientIds }, isArchived: false },
+          _count: { _all: true },
+        })
+      : [],
+    loadDuesByClient(db, clientIds),
+  ]);
   const activeByClient = new Map(active.map((row) => [row.clientId, row._count._all]));
   return submissions.map((submission) => ({
     ...submission,
     counts: submissionCounts(submission.requests, activeByClient.get(submission.clientId) ?? 0),
+    dues: duesByClient.get(submission.clientId) ?? null,
   }));
+}
+
+/**
+ * Approval waits until the client's earlier-year invoices are paid: staff check the payment (often Zelle),
+ * record it on the invoice, then approve. `overrideDues` lets staff approve anyway after confirming.
+ * Rejecting is always allowed.
+ */
+async function assertNoDues(db, clientId) {
+  const dues = await loadClientDues(db, clientId);
+  if (dues.totalDue <= 0) return;
+  throw httpError(
+    409,
+    "This client has an unpaid balance from an earlier year. Record the payment on the invoice first, or approve anyway.",
+    { code: OUTSTANDING_DUES, totalDue: dues.totalDue, years: dues.years }
+  );
 }
 
 /**
@@ -254,15 +278,26 @@ function normalizeNote(note) {
 /**
  * Approve or reject one request. Approval and the Property write happen in one transaction; a request
  * already decided is a 409 and nothing is written twice. An edit to a property that changed since the
- * request is a 409 with code PROPERTY_CHANGED unless `force` is set.
+ * request is a 409 with code PROPERTY_CHANGED unless `force` is set. Approving for a client who owes money
+ * from earlier years is a 409 with code OUTSTANDING_DUES unless `overrideDues` is set.
  */
 export async function decideClientChange(
   db,
-  { requestId: rawId, decision, userId, note, force = false, now = new Date() }
+  { requestId: rawId, decision, userId, note, force = false, overrideDues = false, now = new Date() }
 ) {
   if (decision !== "APPROVED" && decision !== "REJECTED") throw httpError(400, "Unknown decision");
   const requestId = parseId(rawId);
   const cleanNote = normalizeNote(note);
+  if (decision === "APPROVED" && overrideDues !== true) {
+    const request = await db.propertyChangeRequest.findUnique({
+      where: { id: requestId },
+      select: { clientId: true, status: true, submission: { select: { status: true } } },
+    });
+    // Only a request still waiting on a submitted list is gated; anything else gets its usual 404/409 below.
+    if (request?.status === "PENDING" && request.submission.status === "SUBMITTED") {
+      await assertNoDues(db, request.clientId);
+    }
+  }
   await db.$transaction((tx) =>
     decideInTransaction(tx, { requestId, decision, userId, note: cleanNote, now, force: force === true })
   );
@@ -275,15 +310,20 @@ export async function decideClientChange(
 /**
  * Approve every undecided request on one submitted list, each in its own transaction. A request that
  * cannot be applied as-is (its property changed or is gone) is skipped and stays pending for staff to
- * look at, rather than blocking the rest.
+ * look at, rather than blocking the rest. Nothing is approved while the client owes money from earlier
+ * years, unless `overrideDues` is set (409 OUTSTANDING_DUES).
  */
-export async function approveClientSubmission(db, { submissionId: rawId, userId, now = new Date() }) {
+export async function approveClientSubmission(db, { submissionId: rawId, userId, overrideDues = false, now = new Date() }) {
   const submissionId = parseId(rawId);
   const submission = await db.propertyListSubmission.findFirst({
     where: { id: submissionId, status: "SUBMITTED" },
-    select: { requests: { where: { status: "PENDING" }, select: { id: true }, orderBy: { id: "asc" } } },
+    select: {
+      clientId: true,
+      requests: { where: { status: "PENDING" }, select: { id: true }, orderBy: { id: "asc" } },
+    },
   });
   if (!submission) throw httpError(404, "Submission not found");
+  if (overrideDues !== true && submission.requests.length) await assertNoDues(db, submission.clientId);
 
   let approved = 0;
   const skipped = [];

@@ -74,8 +74,13 @@ export const editProperty = async (req, res) => {
       propertyDetails?.year ??
       propertyDetails?.selectedYear ??
       new Date().getFullYear();
-    const yearlyByYear =
-      normalizeYearlyDataInput(yearlyData, { fallbackYear }) ??
+    // An explicit empty yearlyData ({}) means "no invoice years to save" (the edit screen sends it when no
+    // year column was touched), so do not fall back to reading invoice fields from propertyDetails.
+    const explicitlyNoYears =
+      yearlyData != null && typeof yearlyData === "object" && !Array.isArray(yearlyData) && Object.keys(yearlyData).length === 0;
+    const yearlyByYear = explicitlyNoYears
+      ? null
+      : normalizeYearlyDataInput(yearlyData, { fallbackYear }) ??
       normalizeYearlyDataInput(propertyDetails?.yearlyData, { fallbackYear }) ??
       normalizeYearlyDataInput(invoices, { fallbackYear }) ??
       normalizeYearlyDataInput(propertyDetails, { fallbackYear });
@@ -151,7 +156,7 @@ export const editProperty = async (req, res) => {
     }
 
     const invoiceYearsSaved = yearlyByYear ? Object.keys(yearlyByYear) : [];
-    const invoiceSaveSkipped = invoiceYearsSaved.length === 0;
+    const invoiceSaveSkipped = invoiceYearsSaved.length === 0 && !explicitlyNoYears;
 
     res.status(200).json({
       message: "Property updated successfully",

@@ -2,7 +2,7 @@ import React from "react";
 import { formatUSD } from "@/utils/formatCurrency";
 import { getBppInvoiceAmount } from "@/utils/bppInvoice";
 import { Invoice } from "@/types/types";
-import { PROPERTY_INVOICE_YEARS } from "../propertyInvoiceYears";
+import { PROPERTY_INVOICE_YEARS, propertyYearLabel } from "../propertyInvoiceYears";
 import {
   INVOICE_STATUSES,
   PROTEST_STATUSES,
@@ -116,7 +116,7 @@ const YearTable: React.FC<{ invoices: Invoice[]; showBpp?: boolean }> = ({
                   key={year}
                   className="px-6 py-3 text-sm font-medium uppercase"
                 >
-                  {year}
+                  {propertyYearLabel(year)}
                 </th>
               ))}
             </tr>

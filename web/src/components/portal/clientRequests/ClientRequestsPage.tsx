@@ -1,7 +1,7 @@
 import { useState, type ElementType } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, Check, CheckCheck, Inbox, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Archive, Check, CheckCheck, CircleDollarSign, Inbox, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -30,13 +30,17 @@ import {
   approveAllClientChanges,
   approveClientChange,
   CLIENT_REQUESTS_QUERY_KEY,
+  getClientPortalActivity,
   listClientSubmissions,
+  OUTSTANDING_DUES,
   PROPERTY_CHANGED,
   rejectClientChange,
   type ClientChangeConflict,
   type ClientChangeFields,
   type ClientChangeRequest,
+  type ClientPortalActivity,
   type ClientSubmission,
+  type ClientSubmissionDues,
 } from "@/api/clientChanges";
 import { AUDIT_LOG_QUERY_KEY } from "@/components/portal/history/AuditTrail";
 import { formatRelative } from "@/components/portal/history/historyFormat";
@@ -82,6 +86,72 @@ function show(field: keyof ClientChangeFields, value: string | null | undefined)
 function sameTrimmed(a: unknown, b: unknown) {
   const clean = (value: unknown) => (typeof value === "string" ? value.trim() || null : value ?? null);
   return clean(a) === clean(b);
+}
+
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function yearsText(years: number[]) {
+  return years.length ? years.join(", ") : "an earlier year";
+}
+
+/** Red flag on a list whose client still owes on an earlier year's invoice. */
+function DuesFlag({ dues, clientId }: { dues: ClientSubmissionDues; clientId: number }) {
+  return (
+    <Link
+      to={routes.client.detail(clientId)}
+      className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-red-700"
+      title="Check the payment (e.g. Zelle) and record it on the invoice before approving"
+    >
+      <CircleDollarSign className="h-3.5 w-3.5" aria-hidden />
+      Unpaid balance {usd.format(dues.totalDue)} · {yearsText(dues.years)}
+    </Link>
+  );
+}
+
+/** Asked before approving for a client who owes money; approving waits until the payment is recorded. */
+function DuesDialog({
+  open,
+  dues,
+  count,
+  onClose,
+  onApproveAnyway,
+  pending,
+}: {
+  open: boolean;
+  dues: ClientSubmissionDues | null;
+  /** Number of changes being approved, for Approve all. */
+  count?: number;
+  onClose: () => void;
+  onApproveAnyway: () => void;
+  pending: boolean;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>This client has an unpaid balance</AlertDialogTitle>
+          <AlertDialogDescription>
+            {dues ? `${usd.format(dues.totalDue)} is still due from ${yearsText(dues.years)}. ` : ""}
+            Check whether the payment came in (for example by Zelle) and record it on the invoice; the flag clears
+            on its own. Approve only once the balance is paid.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="gap-2 sm:gap-0">
+          <AlertDialogCancel disabled={pending}>Not yet</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={pending}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={(event) => {
+              event.preventDefault();
+              onApproveAnyway();
+            }}
+          >
+            {count != null ? `Approve all ${count} anyway` : "Approve anyway"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }
 
 function formatWhen(iso: string | null) {
@@ -268,25 +338,47 @@ function ConflictDialog({
   );
 }
 
-function RequestRow({ request, skippedReason }: { request: ClientChangeRequest; skippedReason?: string }) {
+function RequestRow({
+  request,
+  skippedReason,
+  dues,
+}: {
+  request: ClientChangeRequest;
+  skippedReason?: string;
+  dues: ClientSubmissionDues | null;
+}) {
   const { toast } = useToast();
   const refresh = useRefreshAfterDecision();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [conflicts, setConflicts] = useState<ClientChangeConflict[] | null>(null);
+  const [duesOpen, setDuesOpen] = useState(false);
+  // Kept so "Approve anyway" on a later conflict does not ask about the balance again.
+  const [overrideDues, setOverrideDues] = useState(false);
 
   const onError = (error: Error) =>
     toast({ variant: "destructive", title: "Couldn’t save the decision", description: error.message });
 
   const approve = useMutation({
-    mutationFn: (force: boolean) => approveClientChange(request.id, { force }),
+    mutationFn: (options: { force: boolean; overrideDues: boolean }) => {
+      setOverrideDues(options.overrideDues);
+      return approveClientChange(request.id, options);
+    },
     onSuccess: async () => {
       setConflicts(null);
+      setDuesOpen(false);
       await refresh();
       toast({ title: "✓ Change approved" });
     },
     onError: (error: Error) => {
       if (error instanceof ApiError && error.details?.code === PROPERTY_CHANGED) {
+        setDuesOpen(false);
         setConflicts(error.details.conflicts ?? []);
+        return;
+      }
+      if (error instanceof ApiError && error.details?.code === OUTSTANDING_DUES) {
+        // The balance appeared after this page loaded: reload so the flag and amount show.
+        setDuesOpen(true);
+        void refresh();
         return;
       }
       onError(error);
@@ -335,7 +427,11 @@ function RequestRow({ request, skippedReason }: { request: ClientChangeRequest; 
           </div>
           {pending && (
             <div className="flex shrink-0 gap-2">
-              <Button size="sm" disabled={busy} onClick={() => approve.mutate(false)}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => (dues ? setDuesOpen(true) : approve.mutate({ force: false, overrideDues: false }))}
+              >
                 <Check className="mr-1 h-4 w-4" aria-hidden />
                 Approve
               </Button>
@@ -374,11 +470,18 @@ function RequestRow({ request, skippedReason }: { request: ClientChangeRequest; 
       <ConflictDialog
         conflicts={conflicts}
         onClose={() => setConflicts(null)}
-        onApproveAnyway={() => approve.mutate(true)}
+        onApproveAnyway={() => approve.mutate({ force: true, overrideDues })}
         onReject={() => {
           setConflicts(null);
           setRejectOpen(true);
         }}
+        pending={busy}
+      />
+      <DuesDialog
+        open={duesOpen}
+        dues={dues}
+        onClose={() => setDuesOpen(false)}
+        onApproveAnyway={() => approve.mutate({ force: false, overrideDues: true })}
         pending={busy}
       />
     </li>
@@ -415,9 +518,11 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
   const { toast } = useToast();
   const refresh = useRefreshAfterDecision();
   const [skipped, setSkipped] = useState<Map<number, string>>(new Map());
+  const [duesOpen, setDuesOpen] = useState(false);
   const approveAll = useMutation({
-    mutationFn: () => approveAllClientChanges(submission.id),
+    mutationFn: (overrideDues: boolean) => approveAllClientChanges(submission.id, { overrideDues }),
     onSuccess: async ({ approved, skipped: notApplied }) => {
+      setDuesOpen(false);
       setSkipped(new Map(notApplied.map((s) => [s.requestId, s.message])));
       await refresh();
       toast({
@@ -427,8 +532,15 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
           : undefined,
       });
     },
-    onError: (error: Error) =>
-      toast({ variant: "destructive", title: "Couldn’t approve the list", description: error.message }),
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.details?.code === OUTSTANDING_DUES) {
+        // The balance appeared after this page loaded.
+        setDuesOpen(true);
+        void refresh();
+        return;
+      }
+      toast({ variant: "destructive", title: "Couldn’t approve the list", description: error.message });
+    },
   });
 
   const name = submission.client.clientName || `Client #${submission.clientId}`;
@@ -455,6 +567,11 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
               {submission.client.clientNumber && (
                 <span className="ml-1.5 text-sm text-muted-foreground">#{submission.client.clientNumber}</span>
               )}
+              {submission.dues && (
+                <span className="ml-2 align-middle">
+                  <DuesFlag dues={submission.dues} clientId={submission.clientId} />
+                </span>
+              )}
               <p className="text-xs text-muted-foreground" title={formatWhen(submission.submittedAt)}>
                 {submission.taxYear} list · sent {formatRelative(submission.submittedAt)}
                 {submission.client.email ? ` · ${submission.client.email}` : ""}
@@ -472,7 +589,13 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
           </div>
         </div>
         <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-          {counts.pending > 0 && (
+          {counts.pending > 0 && submission.dues && (
+            <Button size="sm" variant="outline" disabled={approveAll.isPending} onClick={() => setDuesOpen(true)}>
+              <CheckCheck className="mr-1.5 h-4 w-4" aria-hidden />
+              Approve all {counts.pending}
+            </Button>
+          )}
+          {counts.pending > 0 && !submission.dues && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button size="sm" disabled={approveAll.isPending}>
@@ -491,7 +614,7 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => approveAll.mutate()}>Approve all</AlertDialogAction>
+                  <AlertDialogAction onClick={() => approveAll.mutate(false)}>Approve all</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -508,10 +631,73 @@ function SubmissionCard({ submission }: { submission: ClientSubmission }) {
       </div>
       <ul className="divide-y divide-border border-t border-border">
         {requests.map((request) => (
-          <RequestRow key={request.id} request={request} skippedReason={skipped.get(request.id)} />
+          <RequestRow
+            key={request.id}
+            request={request}
+            skippedReason={skipped.get(request.id)}
+            dues={submission.dues}
+          />
         ))}
       </ul>
+      <DuesDialog
+        open={duesOpen}
+        dues={submission.dues}
+        count={counts.pending}
+        onClose={() => setDuesOpen(false)}
+        onApproveAnyway={() => approveAll.mutate(true)}
+        pending={approveAll.isPending}
+      />
     </Card>
+  );
+}
+
+function ActivityTile({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: "danger" }) {
+  return (
+    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={cn("text-2xl font-semibold tabular-nums", tone === "danger" && value > 0 && "text-red-600 dark:text-red-400")}>
+        {value.toLocaleString()}
+      </p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/** Season progress: invited → logged in → started → submitted, the review queue, and who still owes. */
+function PortalActivity() {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: [...CLIENT_REQUESTS_QUERY_KEY, "activity"],
+    queryFn: getClientPortalActivity,
+  });
+  if (isError) return null;
+  if (isLoading || !data) return <Skeleton className="h-24 w-full rounded-lg" />;
+  const a: ClientPortalActivity = data;
+  // Out of all active clients: some are invited outside the dashboard, so "of invited" could pass 100%.
+  const pct = (n: number) => (a.activeClients ? `${Math.round((n / a.activeClients) * 100)}% of active clients` : undefined);
+  return (
+    <section aria-labelledby="portal-activity-heading" className="space-y-2">
+      <h2 id="portal-activity-heading" className="text-sm font-semibold text-muted-foreground">
+        {a.taxYear} portal activity
+      </h2>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+        <ActivityTile label="Invited" value={a.invited} hint={`of ${a.activeClients.toLocaleString()} active clients`} />
+        <ActivityTile label="Logged in" value={a.loggedIn} hint={pct(a.loggedIn)} />
+        <ActivityTile label="Opened the form" value={a.startedList} hint="saved at least one answer" />
+        <ActivityTile label="Submitted list" value={a.submitted} hint={pct(a.submitted)} />
+        <ActivityTile
+          label="Pending requests"
+          value={a.pendingRequests}
+          hint={`across ${a.pendingLists} list${a.pendingLists === 1 ? "" : "s"}`}
+        />
+        <ActivityTile label="Approved requests" value={a.approvedRequests} />
+        <ActivityTile
+          label="Clients with unpaid balance"
+          value={a.withDues}
+          hint={`${a.withDuesSubmitted} of them submitted`}
+          tone="danger"
+        />
+      </div>
+    </section>
   );
 }
 
@@ -548,6 +734,8 @@ const ClientRequestsPage = () => {
           ))}
         </div>
       </div>
+
+      <PortalActivity />
 
       {isLoading ? (
         <div className="space-y-3">

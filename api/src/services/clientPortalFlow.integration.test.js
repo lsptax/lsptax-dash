@@ -38,7 +38,8 @@ import {
   listClientSubmissions,
 } from "./clientChangeReviewService.js";
 import { listAuditLog } from "./auditLogService.js";
-import { ALLOW_SUBMIT_WITH_DUES_SETTING } from "./clientDuesService.js";
+import { OUTSTANDING_DUES } from "./clientDuesService.js";
+import { getClientPortalActivity } from "./clientPortalActivityService.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const isLocal = url && /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
@@ -328,7 +329,7 @@ describe("client portal flow (Postgres)", { skip }, () => {
     );
   });
 
-  it("blocks submit while earlier-year invoices are unpaid, and lifts once paid or the owner allows it", async () => {
+  it("lets a client who owes submit, flags the list, and holds approval until the invoice is paid", async () => {
     const invoice = (propertyId, year, data) =>
       db.invoice.create({ data: { propertyId, year, invoiceAmount: "0", ...data } });
     // Counted: sent 2026 invoice, part paid (1000 − 400 = 600), on a property that is now archived.
@@ -345,32 +346,103 @@ describe("client portal flow (Postgres)", { skip }, () => {
     const { dues } = await listClientProperties(db, A);
     assert.equal(dues.totalDue, 600);
     assert.deepEqual(dues.years, [2026]);
-    assert.equal(dues.blocksSubmit, true);
+    assert.equal("blocksSubmit" in dues, false);
     assert.deepEqual(
       dues.invoices.map((i) => [i.invoiceNumber, i.propertyAddress, i.balance]),
       [["R1 / 2026", "1 Main St", 600]]
     );
     assert.equal((await listClientProperties(db, B)).dues.totalDue, 900);
 
-    // The client can still build the list; only the submit is refused, and the draft stays open.
+    // Submitting is allowed; the staff queue carries the red-flag data.
     await confirmClientProperty(db, A, 7);
+    await addClientProperty(db, A, { propertyAddress: "88 Owed Ln" });
+    const { submissionId } = await submitClientDraft(db, A);
+    const [queued] = await listClientSubmissions(db);
+    assert.deepEqual(queued.dues, { totalDue: 600, years: [2026] });
+
+    // Approve all and single approve are refused while the balance stands; nothing is written.
+    const owes = (err) => err.statusCode === 409 && err.details.code === OUTSTANDING_DUES && err.details.totalDue === 600;
+    await assert.rejects(asStaff(() => approveClientSubmission(db, { submissionId, userId: staffId })), owes);
+    const addRequest = queued.requests.find((r) => r.action === "ADD");
     await assert.rejects(
-      submitClientDraft(db, A),
-      (err) => err.statusCode === 409 && err.details.reason === "OUTSTANDING_DUES" && err.details.totalDue === 600
+      asStaff(() => decideClientChange(db, { requestId: addRequest.id, decision: "APPROVED", userId: staffId })),
+      owes
     );
-    assert.equal((await listClientProperties(db, A)).editable, true);
+    assert.equal(await db.property.count({ where: { propertyAddress: "88 Owed Ln" } }), 0);
 
-    // Owner override: balance still shown, submit allowed.
-    await db.appSetting.create({ data: { key: ALLOW_SUBMIT_WITH_DUES_SETTING, value: "1" } });
-    const allowed = (await listClientProperties(db, A)).dues;
-    assert.equal(allowed.totalDue, 600);
-    assert.equal(allowed.blocksSubmit, false);
-    await db.appSetting.delete({ where: { key: ALLOW_SUBMIT_WITH_DUES_SETTING } });
+    // Rejecting is always allowed; staff can also approve anyway.
+    const confirmRequest = queued.requests.find((r) => r.action === "CONFIRM");
+    await asStaff(() => decideClientChange(db, { requestId: confirmRequest.id, decision: "REJECTED", userId: staffId }));
+    await asStaff(() =>
+      decideClientChange(db, { requestId: addRequest.id, decision: "APPROVED", userId: staffId, overrideDues: true })
+    );
+    assert.equal(await db.property.count({ where: { propertyAddress: "88 Owed Ln" } }), 1);
 
-    // Staff record the payment as usual; the block lifts with no other step.
+    // Staff record the payment as usual; the flag clears and approval goes through with no other step.
     await db.invoice.updateMany({ where: { propertyId: 1 }, data: { amountPaid: "1000", isPaid: true, status: "PAID" } });
-    assert.equal((await listClientProperties(db, A)).dues.blocksSubmit, false);
-    await submitClientDraft(db, A);
+    const [after] = await listClientSubmissions(db, { status: "all" });
+    assert.equal(after.dues, null);
+    await startClientDraft(db, A);
+    await addClientProperty(db, A, { propertyAddress: "89 Paid Ln" });
+    const second = await submitClientDraft(db, A);
+    assert.deepEqual(
+      await asStaff(() => approveClientSubmission(db, { submissionId: second.submissionId, userId: staffId })),
+      { approved: 1, skipped: [] }
+    );
+  });
+
+  it("counts the season's portal activity", async () => {
+    await db.client.create({ data: { id: 3, type: "CLIENT", clientName: "Client C", email: "c@example.test" } });
+    await db.client.create({ data: { id: 4, type: "CLIENT", clientName: "Archived", isArchived: true } });
+    const code = (clientId, consumedAt = null) =>
+      db.portalLoginCode.create({
+        data: {
+          clientId,
+          codeHash: "x",
+          linkTokenHash: `t-${clientId}-${Math.random()}`,
+          expiresAt: new Date(Date.now() + 60_000),
+          consumedAt,
+        },
+      });
+    // A and B emailed (A twice) and both signed in; C emailed but never signed in.
+    await code(1, new Date());
+    await code(1);
+    await code(2, new Date());
+    await code(3);
+    // A submits (one add, one confirm); B starts a list but does not send it.
+    await confirmClientProperty(db, A, 4);
+    await addClientProperty(db, A, { propertyAddress: "90 Count Rd" });
+    const { submissionId } = await submitClientDraft(db, A);
+    await confirmClientProperty(db, B, 50);
+    const [queued] = await listClientSubmissions(db);
+    const confirmRequest = queued.requests.find((r) => r.action === "CONFIRM");
+    await asStaff(() => decideClientChange(db, { requestId: confirmRequest.id, decision: "APPROVED", userId: staffId }));
+    // B owes on 2026; the archived client's debt is not counted.
+    await db.invoice.create({ data: { propertyId: 50, year: 2026, invoiceAmount: "100", status: "SENT" } });
+    await db.property.create({ data: { id: 60, clientId: 4, propertyAddress: "60 Archived Rd" } });
+    await db.invoice.create({ data: { propertyId: 60, year: 2026, invoiceAmount: "100", status: "SENT" } });
+    // C opens a draft and undoes their only answer: the empty draft does not count as opening the form.
+    const C = clientScope(3);
+    await db.property.create({ data: { id: 70, clientId: 3, propertyAddress: "70 Undo Rd" } });
+    await confirmClientProperty(db, C, 70);
+    const cDraft = await listClientProperties(db, C);
+    const undo = cDraft.properties.find((p) => p.id === 70);
+    await cancelClientRequest(db, C, undo.confirmation.requestId);
+
+    assert.ok(submissionId);
+    assert.deepEqual(await getClientPortalActivity(db), {
+      taxYear: 2027,
+      activeClients: 3,
+      invited: 3,
+      loggedIn: 2,
+      startedList: 2,
+      submitted: 1,
+      pendingLists: 1,
+      pendingRequests: 1,
+      approvedRequests: 1,
+      withDues: 1,
+      withDuesSubmitted: 0,
+    });
   });
 
   it("confirm all skips confirmed and removed properties, and is a no-op the second time", async () => {

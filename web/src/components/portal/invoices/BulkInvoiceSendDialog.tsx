@@ -36,7 +36,7 @@ import { InvoicePdfRenderSheets } from "./InvoicePdfRenderSheets";
 import { InvoiceEmailStatusBadge } from "./InvoiceEmailStatusBadge";
 import { EmailTemplateSelect } from "@/components/portal/account/EmailTemplateSelect";
 import { ZERO_SAVINGS_INVOICE_TEMPLATE_KEY } from "@/utils/zeroSavingsInvoice";
-import { PROPERTY_INVOICE_YEARS } from "@/components/portal/properties/propertyInvoiceYears";
+import { INVOICE_YEARS } from "@/components/portal/properties/propertyInvoiceYears";
 import {
   Select,
   SelectContent,
@@ -501,7 +501,7 @@ export function BulkInvoiceSendDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All years</SelectItem>
-                      {PROPERTY_INVOICE_YEARS.map((option) => (
+                      {INVOICE_YEARS.map((option) => (
                         <SelectItem key={option} value={String(option)}>
                           {option}
                         </SelectItem>

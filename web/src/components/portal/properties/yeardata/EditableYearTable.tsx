@@ -1,7 +1,7 @@
 import { Invoice } from "@/types/types";
 import React, { useState } from "react";
 import { getBppInvoiceEditValue } from "@/utils/bppInvoice";
-import { PROPERTY_INVOICE_YEARS } from "../propertyInvoiceYears";
+import { PROPERTY_INVOICE_YEARS, propertyYearLabel } from "../propertyInvoiceYears";
 
 // Define the type for table row data
 type TableRow = {
@@ -152,7 +152,7 @@ const EditableYearTable: React.FC<{ invoices?: Invoice[] }> = ({
                   key={year}
                   className="px-6 py-3 text-sm font-medium uppercase"
                 >
-                  {year}
+                  {propertyYearLabel(year)}
                 </th>
               ))}
             </tr>

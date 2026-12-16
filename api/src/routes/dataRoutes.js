@@ -4,6 +4,7 @@ import {
   getClientSubmissionDetail,
   getClientSubmissions,
   getPendingClientChangeCount,
+  getPortalActivity,
 } from "../controller/clientChangeController.js";
 import {
   getClients,
@@ -136,6 +137,7 @@ router.post("/email-templates/:key/reset", requireOwner, postResetEmailTemplate)
 router.get("/hearings", listHearings);
 router.get("/client-submissions", getClientSubmissions);
 router.get("/client-submissions/pending-count", getPendingClientChangeCount);
+router.get("/client-submissions/activity", getPortalActivity);
 router.get("/client-submissions/:id", getClientSubmissionDetail);
 router.get("/audit-log", getAuditLog);
 

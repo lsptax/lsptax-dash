@@ -66,7 +66,7 @@ import {
 import {
   INVOICE_EMAIL_FILTER_OPTIONS,
 } from "@/utils/invoiceEmailStatus";
-import { PROPERTY_INVOICE_YEARS } from "@/components/portal/properties/propertyInvoiceYears";
+import { INVOICE_YEARS } from "@/components/portal/properties/propertyInvoiceYears";
 import {
   defaultInvoiceListYears,
   mergeInvoiceListParams,
@@ -1159,7 +1159,7 @@ function YearMultiSelect({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[9.5rem] p-1">
-        {PROPERTY_INVOICE_YEARS.map((year) => {
+        {INVOICE_YEARS.map((year) => {
           const checked = years.includes(year);
           return (
             <label
@@ -1173,7 +1173,7 @@ function YearMultiSelect({
                   if (next) selected.add(year);
                   else selected.delete(year);
                   onChange(
-                    PROPERTY_INVOICE_YEARS.filter((option) => selected.has(option))
+                    INVOICE_YEARS.filter((option) => selected.has(option))
                   );
                 }}
               />

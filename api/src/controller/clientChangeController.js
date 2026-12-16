@@ -7,6 +7,7 @@ import {
   listClientSubmissions,
 } from "../services/clientChangeReviewService.js";
 import { listAuditLog } from "../services/auditLogService.js";
+import { getClientPortalActivity } from "../services/clientPortalActivityService.js";
 
 function staffUserId(req) {
   const id = Number(req.user?.userId);
@@ -52,6 +53,8 @@ function decide(decision) {
         note: req.body?.note,
         // Approve an edit even though the property changed after the client asked.
         force: req.body?.force === true,
+        // Approve although the client still owes money from an earlier year.
+        overrideDues: req.body?.overrideDues === true,
       });
       res.status(200).json(request);
     } catch (error) {
@@ -67,7 +70,21 @@ export async function approveAllClientChanges(req, res, next) {
   try {
     res
       .status(200)
-      .json(await approveClientSubmission(prisma, { submissionId: req.params.id, userId: staffUserId(req) }));
+      .json(
+        await approveClientSubmission(prisma, {
+          submissionId: req.params.id,
+          userId: staffUserId(req),
+          overrideDues: req.body?.overrideDues === true,
+        })
+      );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPortalActivity(req, res, next) {
+  try {
+    res.status(200).json(await getClientPortalActivity(prisma));
   } catch (error) {
     next(error);
   }

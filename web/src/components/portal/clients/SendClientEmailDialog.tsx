@@ -20,7 +20,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { EmailTemplateSelect } from "@/components/portal/account/EmailTemplateSelect";
 import { BulkInvoiceSendDialog } from "@/components/portal/invoices/BulkInvoiceSendDialog";
-import { PROPERTY_INVOICE_YEARS } from "@/components/portal/properties/propertyInvoiceYears";
+import { INVOICE_YEARS, defaultInvoiceYear } from "@/components/portal/properties/propertyInvoiceYears";
 import { getEmailTemplates, type EmailTemplatePurpose } from "@/api/emailTemplates";
 import { sendPaymentAcknowledgementEmails } from "@/store/invoices";
 import { useQuery } from "@tanstack/react-query";
@@ -36,9 +36,7 @@ export function SendClientEmailDialog({
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [templateKey, setTemplateKey] = useState("");
-  const [year, setYear] = useState(
-    String(PROPERTY_INVOICE_YEARS[PROPERTY_INVOICE_YEARS.length - 1])
-  );
+  const [year, setYear] = useState(() => String(defaultInvoiceYear()));
   const [sending, setSending] = useState(false);
   const [invoiceSendOpen, setInvoiceSendOpen] = useState(false);
 
@@ -97,7 +95,7 @@ export function SendClientEmailDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {PROPERTY_INVOICE_YEARS.map((option) => (
+                  {INVOICE_YEARS.map((option) => (
                     <SelectItem key={option} value={String(option)}>
                       {option}
                     </SelectItem>
