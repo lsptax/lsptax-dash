@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { buildClientLoginEmail } from "../utils/clientLoginEmail.js";
 
 export const LOGIN_CODE_TTL_MINUTES = 15;
+/** How long a client stays signed in after using a code or link. The JWT lifetime and the sign-in email both use it. */
+export const CLIENT_SESSION_HOURS = 12;
 export const LOGIN_CODES_PER_HOUR = 5;
 /** Wrong code guesses allowed against one login code before it stops verifying. */
 export const LOGIN_CODE_MAX_ATTEMPTS = 5;
@@ -111,6 +113,7 @@ export async function requestClientLogin({ db, email, portalUrl, sendEmail, now 
     code,
     link,
     expiresInMinutes: LOGIN_CODE_TTL_MINUTES,
+    sessionHours: CLIENT_SESSION_HOURS,
   });
   await sendEmail({
     toEmail: client.email.trim(),

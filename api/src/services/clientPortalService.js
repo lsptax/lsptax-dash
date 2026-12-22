@@ -49,7 +49,7 @@ function normalizeClientNote(raw) {
 }
 
 export const SUBMITTED_MESSAGE =
-  "We received your property list. Our team will review it and update your account.";
+  "We’ve successfully received your submission. Our team will take it from here and review the information provided.";
 
 function parseId(rawId) {
   const id = Number(rawId);

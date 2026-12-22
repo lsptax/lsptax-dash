@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, CheckCheck, Home, Phone, Plus, Send } from "lucide-react";
 import {
@@ -29,7 +29,7 @@ import {
   type ClientPropertyList,
   type ClientPropertyListItem,
 } from "@/api/clientPortal";
-import { ClientBalanceCard, ClientBalanceNotice } from "./ClientBalanceDue";
+import { ClientBalanceCard, ClientBalanceNotice, money } from "./ClientBalanceDue";
 import { clientMeQueryKey } from "./ClientPortalLayout";
 import ClientPropertyFormDialog from "./ClientPropertyFormDialog";
 import ClientPropertyRow from "./ClientPropertyRow";
@@ -127,23 +127,43 @@ function SubmitDialog({
   data,
   open,
   onOpenChange,
+  onSubmitted,
 }: {
   data: ClientPropertyList;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called with the server's confirmation once this dialog has fully closed. */
+  onSubmitted: (message: string) => void;
 }) {
   const { run, busy } = useClientListAction();
-  const { toast } = useToast();
   const [note, setNote] = useState("");
+  // Set on a successful submit and handed over only after the close finishes: opening the confirmation while this
+  // dialog is still closing makes the two modals fight over focus and body pointer-events, freezing the page.
+  const submittedMessage = useRef<string | null>(null);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          const message = submittedMessage.current;
+          if (message === null) return;
+          submittedMessage.current = null;
+          // The Submit button that would take focus back is gone (the list is locked now).
+          event.preventDefault();
+          onSubmitted(message);
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Submit your {data.taxYear} property list?</AlertDialogTitle>
           <AlertDialogDescription>
             Our team will review each change. You can still send more changes later with Update my list.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {data.dues.totalDue > 0 && (
+          <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            You have an outstanding balance of {money(data.dues.totalDue)}. You can still submit; we’ll
+            proceed with your property tax protest once it has been paid and verified.
+          </p>
+        )}
         <dl className="divide-y divide-border rounded-md border border-border text-sm">
           {summaryLines(data.draft, data.activeCount).map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-4 px-3 py-2">
@@ -179,14 +199,43 @@ function SubmitDialog({
               event.preventDefault();
               run(async () => {
                 const result = await submitClientList(note);
+                submittedMessage.current = result.message;
                 onOpenChange(false);
                 setNote("");
-                toast({ title: "Property list submitted", description: result.message });
               });
             }}
           >
             Submit
           </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Shown once the list is in: reassures the client that nothing more is needed from them. */
+function SubmittedDialog({ message, onClose }: { message: string | null; onClose: () => void }) {
+  return (
+    <AlertDialog open={message !== null} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 sm:mx-0">
+            <CheckCircle2 className="h-6 w-6 text-emerald-600" aria-hidden />
+          </div>
+          <AlertDialogTitle>Thank you for submitting your property details!</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-3 text-sm text-muted-foreground">
+              <p>{message}</p>
+              <p>
+                Any updates regarding your property confirmation or tax protest process will be communicated through
+                your Client Portal.
+              </p>
+              <p>We appreciate your continued trust in Lone Star Property Tax!</p>
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction>Close</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -323,6 +372,7 @@ export default function ClientDashboardPage() {
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   const { data: me } = useQuery({
     queryKey: clientMeQueryKey,
     queryFn: getClientMe,
@@ -441,7 +491,15 @@ export default function ClientDashboardPage() {
       </div>
 
       {data?.editable && <MobileSubmitBar data={data} counts={counts!} onSubmit={() => setSubmitOpen(true)} />}
-      {data && <SubmitDialog data={data} open={submitOpen} onOpenChange={setSubmitOpen} />}
+      {data && (
+        <SubmitDialog
+          data={data}
+          open={submitOpen}
+          onOpenChange={setSubmitOpen}
+          onSubmitted={setSubmittedMessage}
+        />
+      )}
+      <SubmittedDialog message={submittedMessage} onClose={() => setSubmittedMessage(null)} />
       {data && <ClientBalanceNotice dues={data.dues} taxYear={data.taxYear} />}
 
       <ClientPropertyFormDialog

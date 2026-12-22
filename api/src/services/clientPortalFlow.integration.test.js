@@ -154,9 +154,9 @@ describe("client portal flow (Postgres)", { skip }, () => {
     assert.equal(decided.counts.final, 13);
     assert.equal(decided.counts.pending, 0);
 
-    const after = await listClientProperties(db, A);
-    assert.equal(after.activeCount, 13);
-    assert.ok(after.properties.every((p) => p.listStatus === "EXISTING"));
+    const afterKeepAll = await listClientProperties(db, A);
+    assert.equal(afterKeepAll.activeCount, 13);
+    assert.ok(afterKeepAll.properties.every((p) => p.listStatus === "EXISTING"));
     assert.ok(!(await listClientProperties(db, B)).properties.some((p) => p.propertyAddress.includes("New Ave")));
   });
 
@@ -380,8 +380,10 @@ describe("client portal flow (Postgres)", { skip }, () => {
 
     // Staff record the payment as usual; the flag clears and approval goes through with no other step.
     await db.invoice.updateMany({ where: { propertyId: 1 }, data: { amountPaid: "1000", isPaid: true, status: "PAID" } });
-    const [after] = await listClientSubmissions(db, { status: "all" });
-    assert.equal(after.dues, null);
+    const [afterPayment] = await listClientSubmissions(db, { status: "all" });
+    assert.equal(afterPayment.dues, null);
+    // The client's balance card and pop-up go away too: the portal reads the same invoices.
+    assert.deepEqual((await listClientProperties(db, A)).dues, { totalDue: 0, years: [], invoices: [] });
     await startClientDraft(db, A);
     await addClientProperty(db, A, { propertyAddress: "89 Paid Ln" });
     const second = await submitClientDraft(db, A);

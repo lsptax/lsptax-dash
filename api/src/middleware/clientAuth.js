@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../prisma/prismaClient.js";
 import { clientAuditActor, runWithAuditActor } from "../utils/auditContext.js";
+import { CLIENT_SESSION_HOURS } from "../services/clientAuthService.js";
 import { CLIENT_TOKEN_AUDIENCE, SECRET_KEY, isTokenBlacklisted } from "./auth.js";
 
-export const CLIENT_TOKEN_EXPIRES_IN = "12h";
+export const CLIENT_TOKEN_EXPIRES_IN = `${CLIENT_SESSION_HOURS}h`;
 
 export function signClientToken(clientId, secret = SECRET_KEY) {
   return jwt.sign({ clientId, jti: crypto.randomUUID() }, secret, {

@@ -4,7 +4,7 @@ import { escapeHtml } from "./emailTemplateCatalog.js";
  * Client portal sign-in email. Built in code on purpose: it is not an editable template,
  * so a staff edit can never drop the link or the code.
  */
-export function buildClientLoginEmail({ clientName, code, link, expiresInMinutes }) {
+export function buildClientLoginEmail({ clientName, code, link, expiresInMinutes, sessionHours }) {
   const name = escapeHtml(clientName || "there");
   const safeLink = escapeHtml(link);
   const safeCode = escapeHtml(code);
@@ -27,6 +27,7 @@ export function buildClientLoginEmail({ clientName, code, link, expiresInMinutes
           <p style="margin:0 0 24px;font-size:28px;letter-spacing:6px;font-weight:bold;">${safeCode}</p>
           <p style="margin:0;font-size:13px;line-height:1.5;color:#7b8794;">
             The link and the code work once and expire in ${expiresInMinutes} minutes.
+            Once you are signed in, you stay signed in for ${sessionHours} hours.
             If you did not ask to sign in, you can ignore this email.
           </p>
         </td>

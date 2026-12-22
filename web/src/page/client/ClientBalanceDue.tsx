@@ -3,7 +3,6 @@ import { AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -16,7 +15,8 @@ import type { ClientDues } from "@/api/clientPortal";
 
 export const BALANCE_SECTION_ID = "balance";
 
-const money = (value: number) => `$${formatCurrency(value, true)}`;
+/** Dues amounts as the portal shows them everywhere, e.g. "$1,234.50". */
+export const money = (value: number) => `$${formatCurrency(value, true)}`;
 
 function yearsLabel(years: number[]) {
   if (years.length <= 1) return String(years[0] ?? "");
@@ -30,10 +30,6 @@ function formatInvoiceDate(value: string | null) {
   if (!iso) return value;
   const date = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function scrollToBalance() {
-  document.getElementById(BALANCE_SECTION_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /** The unpaid invoices, how to pay them, and what happens to the list until they are paid. */
@@ -52,7 +48,7 @@ export function ClientBalanceCard({ dues, taxYear }: { dues: ClientDues; taxYear
             You have an unpaid balance of {money(dues.totalDue)} from {yearsLabel(dues.years)}
           </h2>
           <p className="text-sm text-amber-900">
-            {`You can still review and submit your ${taxYear} list. We’ll process your changes once this balance is paid.`}
+            {`You can still submit your ${taxYear} property details. We’ll proceed with your property tax protest once this balance has been paid and verified.`}
           </p>
         </div>
       </div>
@@ -124,12 +120,25 @@ export function ClientBalanceCard({ dues, taxYear }: { dues: ClientDues; taxYear
 
 const SEEN_KEY = "lsptax.client.balanceNoticeSeen";
 
-/** Pops up once per browser session when the client owes money, and points them at the balance card. */
+/** "the previous tax year" only when that is literally true; otherwise name the years, e.g. "the 2024 tax year". */
+function duesPeriod(years: number[], taxYear: number) {
+  if (years.length === 1 && years[0] === taxYear - 1) return "the previous tax year";
+  return `the ${yearsLabel(years)} tax ${years.length > 1 ? "years" : "year"}`;
+}
+
+/**
+ * Pops up once per browser session when the client owes money from an earlier year. Informs only: the client can
+ * still submit, and staff hold the protest until the payment is recorded. Dues are worked out from the invoices on
+ * every load, so once staff mark them paid it stops appearing (and closes if a refetch clears it while open).
+ */
 export function ClientBalanceNotice({ dues, taxYear }: { dues: ClientDues; taxYear: number }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (dues.totalDue <= 0) return;
+    if (dues.totalDue <= 0) {
+      setOpen(false);
+      return;
+    }
     if (sessionStorage.getItem(SEEN_KEY)) return;
     sessionStorage.setItem(SEEN_KEY, "1");
     setOpen(true);
@@ -139,23 +148,27 @@ export function ClientBalanceNotice({ dues, taxYear }: { dues: ClientDues; taxYe
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>You have an unpaid balance</AlertDialogTitle>
-          <AlertDialogDescription>
-            Our records show {money(dues.totalDue)} still due from {yearsLabel(dues.years)}.{" "}
-            {`You can still submit your ${taxYear} list; we’ll process your changes once the balance is paid.`}
+          <AlertDialogTitle>Outstanding balance</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-3 text-sm text-muted-foreground">
+              <p>Dear Client,</p>
+              <p>
+                Our records indicate that you have an outstanding balance of{" "}
+                <span className="font-semibold text-site-navy">{money(dues.totalDue)}</span> for{" "}
+                {duesPeriod(dues.years, taxYear)}.
+              </p>
+              <p>Please review the outstanding amount and arrange payment to clear your balance.</p>
+              <p>
+                You may still submit your property details for the upcoming tax season. However, we will only be able to
+                proceed with your property tax protest once the outstanding balance has been paid and verified.
+              </p>
+              <p>Thank you for your understanding.</p>
+              <p>Team Lone Star Property Tax</p>
+            </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Review my properties</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              setOpen(false);
-              // After the dialog closes, so focus return does not fight the scroll.
-              setTimeout(scrollToBalance, 150);
-            }}
-          >
-            See how to pay
-          </AlertDialogAction>
+          <AlertDialogAction>OK</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
